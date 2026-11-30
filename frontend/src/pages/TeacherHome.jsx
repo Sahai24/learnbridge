@@ -3,6 +3,10 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api.js";
 import { ErrorNote, GapTag, GradeSelect, Loading, useFetch } from "../components/bits.jsx";
 import { DayBars, Kpis, LabelStacks } from "../components/charts.jsx";
+import PageHead from "../components/PageHead.jsx";
+import Panel from "../components/Panel.jsx";
+import NextStepCard from "../components/NextStepCard.jsx";
+import { getTeacherNextStep } from "../nextStep.js";
 
 export default function TeacherHome() {
   const { data, error, loading, updated, reload } = useFetch("/api/teacher/overview/", { every: 20000 });
@@ -40,52 +44,44 @@ export default function TeacherHome() {
 
   return (
     <main id="main" className="page">
-      <div className="head-row">
-        <div>
-          <h1>Teacher dashboard</h1>
-          {data && <p className="muted">Signed in as {data.user}. Updates by itself every few seconds{updated ? `; last at ${updated}` : ""}.</p>}
-        </div>
-      </div>
+      <PageHead
+        kicker="Dashboard"
+        title="Teacher dashboard"
+        lede={data ? `Signed in as ${data.user}. Updates by itself every few seconds${updated ? `; last at ${updated}` : ""}.` : "Overview of your classes and learners."}
+        actions={
+          data && !data.is_demo ? (
+            <button
+              type="button"
+              className={showNewClass ? "btn small quiet" : "btn small"}
+              onClick={() => setShowNewClass(!showNewClass)}
+              aria-expanded={showNewClass}
+            >
+              {showNewClass ? "Close form" : "New class"}
+            </button>
+          ) : null
+        }
+      />
       {loading && !data && <Loading />}
       {error && <ErrorNote error={error} onRetry={reload} />}
       {data && (
         <>
-          <section className="band quick-actions-panel" style={{ padding: "18px 20px", background: "var(--white)", borderRadius: "8px", border: "1.5px solid var(--line)", marginBottom: "20px" }}>
-            <span className="badge">Quick actions</span>
-            <h2 style={{ fontSize: "1.25rem", margin: "6px 0 10px" }}>Next step</h2>
-            <div className="action-row" style={{ marginTop: "8px", display: "flex", gap: "10px", flexWrap: "wrap" }}>
-              {!data.is_demo && <Link className="btn small" to="/teacher/books">Upload textbook</Link>}
-              {!data.is_demo && (
-                <Link className="btn small quiet" to="/teacher/tests">
-                  Set a test
-                </Link>
-              )}
-              {!data.is_demo && (
-                <button
-                  type="button"
-                  className="btn small quiet"
-                  onClick={() => {
-                    setShowNewClass(true);
-                    document.getElementById("new-class-form")?.scrollIntoView({ behavior: "smooth" });
-                  }}
-                >
-                  New class
-                </button>
-              )}
-              {primaryClass && (
-                <Link className={data.is_demo ? "btn small" : "btn small quiet"} to={`/teacher/class/${primaryClass.code}/report`}>
-                  {multipleClasses ? `View class report (${primaryClass.name})` : "View class report"}
-                </Link>
-              )}
-              {data.is_demo && (
-                <Link className="btn small quiet" to="/teacher/books">
-                  Textbooks
-                </Link>
-              )}
-            </div>
-          </section>
+          <NextStepCard
+            nextStep={getTeacherNextStep(data)}
+            onAction={(step) => {
+              if (step.actionTarget) {
+                setShowNewClass(true);
+                setTimeout(() => {
+                  const targetId = step.actionTarget.replace(/^#/, "");
+                  const el = document.getElementById(targetId);
+                  el?.scrollIntoView({ behavior: "smooth" });
+                  const focusable = el?.matches("input, select, textarea, button") ? el : el?.querySelector("input, select, textarea, button");
+                  focusable?.focus();
+                }, 50);
+              }
+            }}
+          />
 
-          <section className="band tight">
+          <Panel kicker="Key metrics" title="At a glance">
             <Kpis items={[
               { value: data.totals.classes, label: data.totals.classes === 1 ? "class" : "classes" },
               { value: data.totals.learners, label: "learners" },
@@ -93,25 +89,9 @@ export default function TeacherHome() {
               { value: data.totals.not_started, label: "not started yet" },
               { value: data.totals.answers, label: "answers so far" },
             ]} />
-          </section>
+          </Panel>
 
-          <section className="band">
-            <div className="head-row">
-              <div>
-                <h2>Your classes</h2>
-              </div>
-              {!data.is_demo && (
-                <button
-                  type="button"
-                  className={showNewClass ? "btn small quiet" : "btn small"}
-                  onClick={() => setShowNewClass(!showNewClass)}
-                  aria-expanded={showNewClass}
-                >
-                  {showNewClass ? "Close form" : "New class"}
-                </button>
-              )}
-            </div>
-
+          <Panel kicker="Classes" title="Your classes">
             {!data.is_demo && showNewClass && (
               <form id="new-class-form" onSubmit={create} className="form" style={{ marginBottom: "20px" }}>
                 <h3>New class</h3>
@@ -155,17 +135,9 @@ export default function TeacherHome() {
               </ul>
             )}
             {data.is_demo && <p className="muted">You are looking at the demo account. It can't create classes.</p>}
-          </section>
+          </Panel>
 
-          <section className="band two">
-            <div>
-              <h2>Needs your attention</h2>
-              <p className="muted">
-                {data.attention_total === 0
-                  ? "Nobody is flagged right now."
-                  : `${data.attention_total} ${data.attention_total === 1 ? "learner has" : "learners have"} a gap or ${data.attention_total === 1 ? "has" : "have"} gone quiet. The most urgent come first.`}
-              </p>
-            </div>
+          <Panel kicker="Urgent" title="Needs your attention" aside={data.attention_total === 0 ? "Nobody flagged" : `${data.attention_total} learners flagged`}>
             {data.attention.length === 0 ? (
               <p className="muted">When a learner shows a skill or language gap, they will appear here with what to do.</p>
             ) : (
@@ -182,23 +154,17 @@ export default function TeacherHome() {
                 ))}
               </ul>
             )}
-          </section>
+          </Panel>
 
-          <section className="band two">
-            <div>
-              <h2>Activity</h2>
-              <p className="muted">Questions answered per day over the last two weeks, across all your classes.</p>
-            </div>
+          <Panel kicker="Trends" title="Activity" aside="Last 14 days">
+            <p className="muted" style={{ marginBottom: "14px" }}>Questions answered per day over the last two weeks, across all your classes.</p>
             <DayBars data={data.daily} />
-          </section>
+          </Panel>
 
-          <section className="band two">
-            <div>
-              <h2>Skills across your classes</h2>
-              <p className="muted">Where help is needed most, whichever class the learner is in.</p>
-            </div>
+          <Panel kicker="Curriculum" title="Skills across your classes">
+            <p className="muted" style={{ marginBottom: "14px" }}>Where help is needed most, whichever class the learner is in.</p>
             <LabelStacks rows={data.distribution} />
-          </section>
+          </Panel>
         </>
       )}
     </main>

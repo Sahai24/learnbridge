@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ErrorNote, Loading, SubjectTabs, useFetch } from "../components/bits.jsx";
-import ClassHeader from "../components/ClassHeader.jsx";
+import PageHead from "../components/PageHead.jsx";
+import Panel from "../components/Panel.jsx";
 import { GapMap, SkillBars } from "../components/classparts.jsx";
 
 export default function ClassView() {
@@ -19,29 +20,29 @@ export default function ClassView() {
       {error && <ErrorNote error={error} onRetry={reload} />}
       {data && (
         <>
-          <ClassHeader classInfo={data.class} currentPage="Overview" />
-          <div className="head-row">
-            <div>
-              <h1>{data.class.name}</h1>
-              <p className="muted">Class {data.class.grade} · learners join with class code <b className="code">{data.class.code}</b></p>
-            </div>
-            <div className="actions">
-              <Link className="btn quiet" to="/feedback">Give feedback</Link>
-            </div>
-          </div>
+          <PageHead
+            kicker={`Class ${data.class.grade} · Code ${data.class.code}`}
+            title={data.class.name}
+            lede={`Learners join with class code ${data.class.code}.`}
+            actions={
+              <Link className="btn quiet small" to="/feedback">Give feedback</Link>
+            }
+          />
           <SubjectTabs subjects={data.subjects} value={data.subject} onChange={setSubject} />
-          <section className="band">
-            <h2>Where the class stands</h2>
+          <Panel kicker="Mastery" title="Where the class stands">
             <SkillBars summary={data.summary} />
-          </section>
-          <section className="band">
-            <h2>Gap map</h2>
-            <p className="muted">
-              Select a name to see the answers behind a label and to change the recommendation. This table refreshes by itself
-              {updated ? `; last updated ${updated}` : ""}. <button type="button" className="textlink" onClick={reload}>Refresh now</button>
+          </Panel>
+          <Panel
+            kicker="Diagnostic"
+            title="Gap map"
+            aside={updated ? `Last updated ${updated}` : null}
+          >
+            <p className="muted" style={{ marginBottom: "14px" }}>
+              Select a name to see the answers behind a label and to change the recommendation. This table refreshes by itself.{" "}
+              <button type="button" className="textlink" onClick={reload}>Refresh now</button>
             </p>
             <GapMap data={data} />
-          </section>
+          </Panel>
         </>
       )}
     </main>

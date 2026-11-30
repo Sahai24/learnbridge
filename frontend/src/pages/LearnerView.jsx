@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api.js";
 import { ErrorNote, GapTag, Loading, SubjectTabs, useFetch } from "../components/bits.jsx";
-import ClassHeader from "../components/ClassHeader.jsx";
+import PageHead from "../components/PageHead.jsx";
+import Panel from "../components/Panel.jsx";
 
 export default function LearnerView() {
   const { code, id } = useParams();
@@ -83,17 +84,20 @@ export default function LearnerView() {
       {error && <ErrorNote error={error} onRetry={reload} />}
       {data && (
         <>
-          <ClassHeader classInfo={data.class} currentPage={data.learner.name} />
-          <h1>{data.learner.name}</h1>
-          <p className="muted">Class {data.learner.grade} · {data.learner.answers} answers · {data.learner.phase === "diagnostic" ? "still in the quick check for this subject" : "practising this subject"} · most comfortable in {data.strong}</p>
-          <div className="btn-row" style={{ gap: "0.5rem", marginBottom: "1rem" }}>
-            <Link className="btn" to={`/teacher/class/${code}/learner/${id}/report`}>Open the full report</Link>
-            <a className="btn outline" href={`/api/teacher/classes/${code}/learners/${id}/export/`} download>Export data (JSON)</a>
-          </div>
+          <PageHead
+            kicker={`${data.class.name} · Class ${data.learner.grade}`}
+            title={data.learner.name}
+            lede={`${data.learner.answers} answers · ${data.learner.phase === "diagnostic" ? "still in quick check" : "practising"} · comfortable in ${data.strong}`}
+            actions={
+              <>
+                <Link className="btn small" to={`/teacher/class/${code}/learner/${id}/report`}>Open full report</Link>
+                <a className="btn quiet small" href={`/api/teacher/classes/${code}/learners/${id}/export/`} download>Export data (JSON)</a>
+              </>
+            }
+          />
           <SubjectTabs subjects={data.subjects} value={data.subject} onChange={setSubject} />
 
-          <section className="band">
-            <h2>Topics and next step</h2>
+          <Panel kicker="Curriculum" title="Topics and next step">
             <ul className="rows tall">
               {data.rows.map((r) => (
                 <li key={r.skill}>
@@ -114,10 +118,9 @@ export default function LearnerView() {
             </ul>
             <p className="notice" role="status" hidden={!note}>{note}</p>
             {saveError && <p className="error" role="alert">{saveError}</p>}
-          </section>
+          </Panel>
 
-          <section className="band">
-            <h2>Language confidence</h2>
+          <Panel kicker="Linguistics" title="Language confidence">
             <p className="muted">The strongest language sits at the right edge. Shorter bars mean more help is needed in that language.</p>
             <div className="langbars">
               {data.langs.map((l) => (
@@ -128,10 +131,9 @@ export default function LearnerView() {
                 </div>
               ))}
             </div>
-          </section>
+          </Panel>
 
-          <section className="band">
-            <h2>Recent answers</h2>
+          <Panel kicker="History" title="Recent answers">
             <div className="scroll">
               <table className="plain">
                 <thead><tr><th>When</th><th>Topic</th><th>Language</th><th>Result</th><th>Notes</th></tr></thead>
@@ -147,10 +149,9 @@ export default function LearnerView() {
                 </tbody>
               </table>
             </div>
-          </section>
+          </Panel>
 
-          <section className="band">
-            <h2>Student data & privacy</h2>
+          <Panel kicker="Account" title="Student data & privacy">
             <p className="muted">Manage {data.learner.name}&rsquo;s PIN, download their records, or delete their profile and answers permanently.</p>
 
             <div style={{ marginBottom: "1.25rem" }}>
@@ -202,8 +203,7 @@ export default function LearnerView() {
                   Export data (JSON)
                 </a>
                 <button
-                  className="btn quiet"
-                  style={{ color: "var(--red-7, #c53030)" }}
+                  className="btn quiet btn-delete-quiet"
                   type="button"
                   onClick={() => { setConfirmingDelete(true); setDeleteConfirmName(""); setDeleteError(null); }}
                 >
@@ -211,8 +211,8 @@ export default function LearnerView() {
                 </button>
               </div>
             ) : (
-              <div className="band tight" role="region" aria-label="Confirm student deletion" style={{ marginTop: "1rem", borderColor: "var(--red-5, #e53e3e)" }}>
-                <p style={{ fontWeight: 650, color: "var(--red-8, #9b2c2c)", margin: "0 0 0.5rem" }}>
+              <div className="band tight deletion-confirm-box" role="region" aria-label="Confirm student deletion">
+                <p className="deletion-title">
                   Permanently delete {data.learner.name}&rsquo;s profile and answers?
                 </p>
                 <p className="small muted" style={{ margin: "0 0 0.75rem" }}>
@@ -231,8 +231,7 @@ export default function LearnerView() {
                     required
                   />
                   <button
-                    className="btn"
-                    style={{ background: "var(--red-7, #c53030)", color: "#fff", borderColor: "var(--red-7, #c53030)" }}
+                    className="btn btn-danger"
                     disabled={deleteBusy || deleteConfirmName.trim().toLowerCase() !== data.learner.name.trim().toLowerCase()}
                   >
                     {deleteBusy ? "Deleting..." : "Delete permanently"}
@@ -248,7 +247,7 @@ export default function LearnerView() {
                 {deleteError && <p className="error" role="alert" style={{ marginTop: "0.5rem" }}>{deleteError}</p>}
               </div>
             )}
-          </section>
+          </Panel>
         </>
       )}
     </main>

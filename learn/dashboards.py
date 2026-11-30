@@ -24,7 +24,7 @@ from engine.model import LearnerState
 from engine.recommender import recommend
 
 from . import ratelimit, services
-from .models import Classroom, Item, Learner, Response, TeacherFeedback
+from .models import Book, Classroom, Item, Learner, Response, TeacherFeedback, Test
 from .views import DEMO_USER, _grade, _is_demo, _learner, _subjects_meta, body, err, teacher_required
 
 User = get_user_model()
@@ -300,18 +300,25 @@ def teacher_overview(request):
                               "score": sum(GAP_WEIGHT[lab] for _, lab in gaps) + (1 if idle else 0),
                               "answers": counts.get(L.pk, 0)})
     attention.sort(key=lambda a: (-a["score"], a["name"]))
+    books_map = dict(Book.objects.filter(classroom__in=classes).values("classroom_id").annotate(c=Count("id")).values_list("classroom_id", "c"))
+    pending_map = dict(Item.objects.filter(classroom__in=classes, approved=False).values("classroom_id").annotate(c=Count("id")).values_list("classroom_id", "c"))
     cls = []
     for c in classes:
         pc = per_class[c.pk]
         cls.append({"name": c.name, "code": c.code, "grade": c.grade, "is_demo": c.is_demo, "n": pc["n"],
                     "active": pc["active"],
                     "secure_pct": round(100 * pc["secure"] / pc["cells"]) if pc["cells"] else None,
-                    "gaps": {k: pc["gaps"].get(k, 0) for k in ("skill", "language", "both")}})
+                    "gaps": {k: pc["gaps"].get(k, 0) for k in ("skill", "language", "both")},
+                    "books": books_map.get(c.pk, 0),
+                    "pending_approval": pending_map.get(c.pk, 0)})
     return JsonResponse({
         "is_demo": _is_demo(request.user), "user": request.user.username,
         "totals": {"classes": len(classes), "learners": len(learners), "answers": answers.count(),
                    "active_week": sum(1 for L in learners if L.pk in last_seen and last_seen[L.pk] >= week_ago),
-                   "not_started": sum(1 for L in learners if L.pk not in last_seen)},
+                   "not_started": sum(1 for L in learners if L.pk not in last_seen),
+                   "books": Book.objects.filter(classroom__in=classes).count(),
+                   "tests": Test.objects.filter(classroom__in=classes).count(),
+                   "pending_approval": Item.objects.filter(classroom__in=classes, approved=False).count()},
         "classes": cls, "attention": attention[:10], "attention_total": len(attention),
         "daily": _day_counts(answers),
         "distribution": [{"skill": subject_name(s), "parts": [

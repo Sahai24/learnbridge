@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ErrorNote, GapTag, Loading, SubjectTabs, useFetch } from "../components/bits.jsx";
-import ClassHeader from "../components/ClassHeader.jsx";
+import PageHead from "../components/PageHead.jsx";
+import Panel from "../components/Panel.jsx";
 import { GapMap, SkillBars } from "../components/classparts.jsx";
 
 export default function Report() {
@@ -21,25 +22,22 @@ export default function Report() {
       {error && <ErrorNote error={error} onRetry={reload} />}
       {data && (
         <>
-          <ClassHeader classInfo={data.class} currentPage="Class report" />
-          <div className="head-row">
-            <div>
-              <h1>{data.class.name}: progress report</h1>
-              <p className="muted">Class {data.class.grade} · {data.subjects.find((x) => x.key === data.subject).names.en} · {today} · class code {data.class.code}</p>
-            </div>
-            <button className="btn no-print" onClick={() => window.print()}>Print or save as PDF</button>
-          </div>
+          <PageHead
+            kicker={`Class ${data.class.grade} · ${today}`}
+            title={`${data.class.name}: progress report`}
+            lede={`Class code ${data.class.code} · ${data.subjects.find((x) => x.key === data.subject)?.names?.en || ""}`}
+            actions={
+              <button className="btn no-print small" onClick={() => window.print()}>Print or save as PDF</button>
+            }
+          />
           <div className="no-print"><SubjectTabs subjects={data.subjects} value={data.subject} onChange={(k) => setParams({ subject: k })} /></div>
-          <section className="band">
-            <h2>Where the class stands</h2>
+          <Panel kicker="Mastery" title="Where the class stands">
             <SkillBars summary={data.summary} />
-          </section>
-          <section className="band">
-            <h2>Gap map</h2>
+          </Panel>
+          <Panel kicker="Diagnostic" title="Gap map">
             <GapMap data={data} linkLearners={false} />
-          </section>
-          <section className="band">
-            <h2>Suggested next steps</h2>
+          </Panel>
+          <Panel kicker="Guidance" title="Suggested next steps">
             <ul className="rows">
               {data.rows.map((r) => {
                 const todo = r.cells.filter((c) => !["secure", "unknown"].includes(c.label));
@@ -64,7 +62,7 @@ export default function Report() {
                 );
               })}
             </ul>
-          </section>
+          </Panel>
           <p className="muted small">Labels come from a short diagnostic and are estimates. A teacher's judgement comes first.</p>
         </>
       )}

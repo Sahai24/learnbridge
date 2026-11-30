@@ -3,6 +3,8 @@ import { useSearchParams } from "react-router-dom";
 import { api } from "../api.js";
 import { ErrorNote, Loading, useFetch } from "../components/bits.jsx";
 import { DayBars, HBars, Kpis, LabelStack } from "../components/charts.jsx";
+import PageHead from "../components/PageHead.jsx";
+import Panel from "../components/Panel.jsx";
 
 const TABS = [
   ["overview", "Overview"],
@@ -400,8 +402,8 @@ function Learners() {
         </p>
 
         {deletingLearner && (
-          <div className="band tight" role="region" aria-label="Confirm learner deletion" style={{ marginBottom: "1.5rem", borderColor: "var(--red-5, #e53e3e)" }}>
-            <p style={{ fontWeight: 650, color: "var(--red-8, #9b2c2c)", margin: "0 0 0.5rem" }}>
+          <div className="band tight deletion-confirm-box" role="region" aria-label="Confirm learner deletion">
+            <p className="deletion-title">
               Permanently delete learner &ldquo;{deletingLearner.name}&rdquo; and all their answers?
             </p>
             <p className="small muted" style={{ margin: "0 0 0.75rem" }}>
@@ -420,8 +422,7 @@ function Learners() {
                 required
               />
               <button
-                className="btn"
-                style={{ background: "var(--red-7, #c53030)", color: "#fff", borderColor: "var(--red-7, #c53030)" }}
+                className="btn btn-danger"
                 disabled={deleteBusy || confirmName.trim().toLowerCase() !== deletingLearner.name.trim().toLowerCase()}
               >
                 {deleteBusy ? "Deleting..." : "Delete permanently"}
@@ -502,8 +503,7 @@ function Learners() {
                           Export JSON
                         </a>
                         <button
-                          className="btn quiet small"
-                          style={{ color: "var(--red-7, #c53030)" }}
+                          className="btn quiet small btn-delete-quiet"
                           type="button"
                           onClick={() => { setDeletingLearner(l); setConfirmName(""); setErr(null); }}
                         >
@@ -560,7 +560,11 @@ export default function AdminDashboard() {
 
   return (
     <main id="main" className="page">
-      <h1>Site administration</h1>
+      <PageHead
+        kicker="System"
+        title="Site administration"
+        lede="Platform oversight, teachers, item bank and learner diagnostics."
+      />
       <div className="tabs" role="tablist" aria-label="Sections">
         {TABS.map(([k, name]) => (
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{name}</button>

@@ -47,7 +47,7 @@ export default function Privacy() {
               <li><code>csrftoken</code>: Protects forms and API requests against Cross-Site Request Forgery (CSRF).</li>
             </ul>
           </li>
-          <li><strong>Browser Local Storage:</strong> While taking an assigned or self-directed test, temporary in-progress answer drafts are saved in your browser&rsquo;s <code>localStorage</code> so answers are not lost if the page reloads. Drafts are automatically removed when the test is submitted.</li>
+          <li><strong>Browser Local Storage:</strong> Your visual theme preference (light or dark) is remembered locally. While taking an assigned or self-directed test, temporary in-progress answer drafts are saved in your browser&rsquo;s <code>localStorage</code> so answers are not lost if the page reloads, and are automatically removed when submitted. When teachers set a test, draft selections and configurations are similarly saved in local storage until the test is given or cleared.</li>
           <li>No advertising, analytics tracking, or third-party profiling cookies are used.</li>
         </ul>
       </section>

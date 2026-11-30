@@ -3,6 +3,101 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api.js";
 import { useSession } from "../App.jsx";
 import Nav, { Logo } from "./Nav.jsx";
+import RouteProgress from "./RouteProgress.jsx";
+import ThemeToggle from "./ThemeToggle.jsx";
+import Flash from "./Flash.jsx";
+
+function getBreadcrumbs(pathname, activeRole, classes) {
+  if (activeRole === "student") {
+    const base = { label: "Home", to: "/learn/dashboard" };
+    if (pathname === "/learn/dashboard" || pathname === "/" || pathname === "/learn") {
+      return [{ label: "Home", isCurrent: true }];
+    }
+    if (pathname === "/learn/check") {
+      return [base, { label: "Quick check", isCurrent: true }];
+    }
+    if (pathname === "/learn/play") {
+      return [base, { label: "Practice", isCurrent: true }];
+    }
+    if (pathname.startsWith("/learn/test/")) {
+      return [base, { label: "Test", isCurrent: true }];
+    }
+    if (pathname === "/learn/report") {
+      return [base, { label: "Report", isCurrent: true }];
+    }
+    if (pathname === "/account") {
+      return [base, { label: "Account", isCurrent: true }];
+    }
+    return [base, { label: "Page", isCurrent: true }];
+  }
+
+  if (activeRole === "teacher") {
+    const base = { label: "Home", to: "/teacher" };
+    if (pathname === "/teacher") {
+      return [{ label: "Home", isCurrent: true }];
+    }
+    if (pathname.startsWith("/teacher/class/")) {
+      const parts = pathname.split("/").filter(Boolean);
+      const code = parts[2];
+      const cls = (classes || []).find((c) => c.code === code);
+      const className = cls?.name || `Class ${cls?.grade || code}`;
+      const sub = parts[3];
+      if (!sub) {
+        return [base, { label: className, isCurrent: true }];
+      }
+      const subLabels = {
+        report: "Report",
+        tests: "Tests",
+        books: "Textbooks",
+      };
+      if (sub === "learner") {
+        return [
+          base,
+          { label: className, to: `/teacher/class/${code}` },
+          { label: parts[5] === "report" ? "Student report" : "Student", isCurrent: true },
+        ];
+      }
+      return [
+        base,
+        { label: className, to: `/teacher/class/${code}` },
+        { label: subLabels[sub] || sub, isCurrent: true },
+      ];
+    }
+    if (pathname.startsWith("/teacher/learner/")) {
+      return [base, { label: "Student", isCurrent: true }];
+    }
+    if (pathname === "/teacher/tests") {
+      return [base, { label: "Set a test", isCurrent: true }];
+    }
+    if (pathname === "/teacher/books") {
+      return [base, { label: "Textbooks", isCurrent: true }];
+    }
+    if (pathname === "/feedback") {
+      return [base, { label: "Feedback", isCurrent: true }];
+    }
+    if (pathname === "/account") {
+      return [base, { label: "Account", isCurrent: true }];
+    }
+    return [base, { label: "Page", isCurrent: true }];
+  }
+
+  if (activeRole === "admin") {
+    const base = { label: "Administration", to: "/manage" };
+    if (pathname === "/manage") {
+      return [{ label: "Administration", isCurrent: true }];
+    }
+    if (pathname === "/account") {
+      return [base, { label: "Account", isCurrent: true }];
+    }
+    if (pathname.startsWith("/teacher")) {
+      const teacherCrumbs = getBreadcrumbs(pathname, "teacher", classes);
+      return [{ label: "Administration", to: "/manage" }, ...teacherCrumbs];
+    }
+    return [base, { label: "Page", isCurrent: true }];
+  }
+
+  return [];
+}
 
 export default function AppLayout({ children }) {
   const { session, refresh } = useSession();
@@ -219,11 +314,14 @@ export default function AppLayout({ children }) {
   }
 
   const activeKey = getActiveKey();
+  const crumbs = getBreadcrumbs(pathname, activeRole, classes);
 
   if (!isSignedIn) {
     return (
       <>
+        <RouteProgress />
         <Nav />
+        <Flash />
         {children}
       </>
     );
@@ -231,6 +329,7 @@ export default function AppLayout({ children }) {
 
   return (
     <div className="app-shell">
+      <RouteProgress />
       <a href="#main" className="skip-link">
         Skip to content
       </a>
@@ -649,6 +748,22 @@ export default function AppLayout({ children }) {
         className="app-content-wrapper"
         inert={isMobile && drawerOpen ? "" : undefined}
       >
+        <nav className="signed-in-topbar no-print" aria-label="Breadcrumbs">
+          <ol className="crumbs">
+            {crumbs.map((crumb, idx) => (
+              <li key={idx} className="crumb-item">
+                {idx > 0 && <span className="crumb-sep" aria-hidden="true">/</span>}
+                {crumb.isCurrent ? (
+                  <span className="crumb-current">{crumb.label}</span>
+                ) : (
+                  <Link to={crumb.to} className="crumb-link">{crumb.label}</Link>
+                )}
+              </li>
+            ))}
+          </ol>
+          <ThemeToggle />
+        </nav>
+        <Flash />
         {children}
       </div>
     </div>

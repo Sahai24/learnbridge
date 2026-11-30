@@ -1,7 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api.js";
 import { ErrorNote, Loading, useFetch } from "../components/bits.jsx";
+import PageHead from "../components/PageHead.jsx";
+import Panel from "../components/Panel.jsx";
+import StepFlow from "../components/StepFlow.jsx";
+import ReviewList from "../components/ReviewList.jsx";
+import DraftControls from "../components/DraftControls.jsx";
+import ActionBar from "../components/ActionBar.jsx";
+import { createDraftManager } from "../draftStorage.js";
+import { validateTestCreation } from "../missingFields.js";
+
+const draftMgr = createDraftManager("lb_test_creation_draft");
 
 const QUESTION_COUNTS = [5, 10, 15, 20];
 const AI_COUNTS = [3, 5, 10];
@@ -23,6 +33,56 @@ export default function TeacherTests() {
   const [includeAi, setIncludeAi] = useState(false);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState(null);
+
+  const [currentStep, setCurrentStep] = useState(1);
+  const [draftRestored, setDraftRestored] = useState(false);
+  const restoredDraftRef = useRef(null);
+  const draftInitializedRef = useRef(false);
+
+  // Restore draft from localStorage once
+  useEffect(() => {
+    const saved = draftMgr.load();
+    if (saved && (saved.selectedTopics?.length || saved.title || saved.classCode)) {
+      restoredDraftRef.current = saved;
+    }
+    draftInitializedRef.current = true;
+  }, []);
+
+  // Save draft on edit (only after draft initialization)
+  useEffect(() => {
+    if (!draftInitializedRef.current) return;
+    if (selectedTopics.length > 0 || title.trim()) {
+      draftMgr.save({ classCode, selectedTopics, count, title, includeAi });
+    }
+  }, [classCode, selectedTopics, count, title, includeAi]);
+
+  const handleClearDraft = () => {
+    const prev = { classCode, selectedTopics, count, title, includeAi };
+    draftMgr.remove();
+    setSelectedTopics([]);
+    setTitle("");
+    setTitleTouched(false);
+    setIncludeAi(false);
+    setDraftRestored(false);
+    return prev;
+  };
+
+  const handleUndoClear = (prev) => {
+    if (prev) {
+      if (prev.classCode && classes.some((c) => c.code === prev.classCode)) {
+        setClassCode(prev.classCode);
+      }
+      if (prev.selectedTopics) setSelectedTopics(prev.selectedTopics);
+      if (prev.count) setCount(prev.count);
+      if (prev.title) {
+        setTitle(prev.title);
+        setTitleTouched(true);
+      }
+      if (prev.includeAi !== undefined) setIncludeAi(prev.includeAi);
+      draftMgr.save(prev);
+      setDraftRestored(true);
+    }
+  };
 
   // AI generation state
   const [aiClassCode, setAiClassCode] = useState("");
@@ -46,13 +106,44 @@ export default function TeacherTests() {
   const isDemo = data?.is_demo;
   const aiConfigured = data?.ai_configured;
 
-  // Preselect class when classes load
+  // Reconcile draft with classes once loaded, or preselect first class
   useEffect(() => {
-    if (classes.length > 0) {
+    if (!draftInitializedRef.current || classes.length === 0) return;
+
+    const saved = restoredDraftRef.current;
+    if (saved) {
+      // Reconcile with real classes: ignore unknown class code
+      const classExists = classes.some((c) => c.code === saved.classCode);
+      const effectiveCode = classExists ? saved.classCode : classes[0].code;
+      setClassCode(effectiveCode);
+      if (!aiClassCode) setAiClassCode(classes[0].code);
+
+      // Ignore unknown topics for this class
+      const targetClass = classes.find((c) => c.code === effectiveCode) || classes[0];
+      const validTopicKeys = new Set((targetClass?.topics || []).map((t) => t.key));
+      const filteredTopics = Array.isArray(saved.selectedTopics)
+        ? saved.selectedTopics.filter((k) => validTopicKeys.has(k))
+        : [];
+      setSelectedTopics(filteredTopics);
+
+      if (saved.title) {
+        setTitle(saved.title);
+        setTitleTouched(true);
+      }
+      if (saved.count && [5, 10, 15, 20].includes(saved.count)) {
+        setCount(saved.count);
+      }
+      if (saved.includeAi !== undefined) {
+        setIncludeAi(Boolean(saved.includeAi));
+      }
+
+      setDraftRestored(true);
+      restoredDraftRef.current = null;
+    } else {
       if (!classCode) setClassCode(classes[0].code);
       if (!aiClassCode) setAiClassCode(classes[0].code);
     }
-  }, [classes, classCode, aiClassCode]);
+  }, [classes]);
 
   const currentClass = classes.find((c) => c.code === classCode) || classes[0];
   const classTopics = currentClass?.topics || [];
@@ -134,6 +225,8 @@ export default function TeacherTests() {
         chapters: [],
         include_ai: includeAi,
       });
+      draftMgr.remove();
+      setDraftRestored(false);
       setSelectedTopics([]);
       setTitle("");
       setTitleTouched(false);
@@ -184,16 +277,57 @@ export default function TeacherTests() {
     }
   }
 
+  const testSteps = [
+    { id: 1, label: "Class and topics" },
+    { id: 2, label: "Questions" },
+    { id: 3, label: "Review and give" },
+  ];
+
+  const validation = validateTestCreation({ classCode, selectedTopics, title });
+
+  const getMissingForStep = () => {
+    if (currentStep === 1) {
+      return selectedTopics.length === 0 ? "Select at least one topic" : null;
+    }
+    if (currentStep === 2) {
+      return !title.trim() ? "Enter a test name" : null;
+    }
+    return validation.valid ? null : validation.missing;
+  };
+
+  const missingReason = getMissingForStep();
+
+  const handleStepAction = (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (currentStep === 1) {
+      if (selectedTopics.length === 0) return;
+      setCurrentStep(2);
+    } else if (currentStep === 2) {
+      if (!title.trim()) return;
+      setCurrentStep(3);
+    } else if (currentStep === 3) {
+      handleCreate(e);
+    }
+  };
+
+  const handleBlocked = () => {
+    if (currentStep === 1) {
+      document.getElementById("topics-label")?.scrollIntoView({ behavior: "smooth" });
+    } else if (currentStep === 2) {
+      document.getElementById("test-title")?.focus();
+    } else if (currentStep === 3) {
+      if (selectedTopics.length === 0) setCurrentStep(1);
+      else if (!title.trim()) setCurrentStep(2);
+    }
+  };
+
   return (
     <main id="main" className="page">
-      <div className="head-row">
-        <div>
-          <h1>Tests</h1>
-          <p className="muted">
-            Create topic-based tests for your classes. Questions are created fresh for every student.
-          </p>
-        </div>
-      </div>
+      <PageHead
+        kicker="Assessments"
+        title="Tests"
+        lede="Create topic-based tests for your classes. Questions are created fresh for every student."
+      />
 
       {loading && !data && <Loading />}
       {error && <ErrorNote error={error} onRetry={reload} />}
@@ -201,9 +335,7 @@ export default function TeacherTests() {
       {data && (
         <>
           {/* Create test section */}
-          <section className="band" id="create-test">
-            <h2>Set a new test</h2>
-
+          <Panel kicker="New test" title="Set a new test" id="create-test">
             {classes.length === 0 ? (
               <div>
                 <p className="muted">You need to create a class before setting tests.</p>
@@ -215,123 +347,209 @@ export default function TeacherTests() {
                 Create your own teacher account to set tests.
               </p>
             ) : (
-              <form onSubmit={handleCreate} className="selfstudy" style={{ marginTop: "16px" }}>
-                {classes.length > 1 ? (
-                  <div className="field-row">
-                    <label className="field-label" htmlFor="tc-class">Class</label>
-                    <select
-                      id="tc-class"
-                      value={classCode}
-                      onChange={(e) => handleClassChange(e.target.value)}
-                    >
-                      {classes.map((c) => (
-                        <option key={c.code} value={c.code}>
-                          {c.name} (Class {c.grade})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                ) : (
-                  <div className="field-row">
-                    <span className="field-label">Class</span>
-                    <b>{classes[0]?.name} (Class {classes[0]?.grade})</b>
-                  </div>
-                )}
+              <div style={{ marginTop: "16px" }}>
+                <DraftControls
+                  restored={draftRestored}
+                  onStartBlank={handleClearDraft}
+                  onClear={handleClearDraft}
+                  onUndo={handleUndoClear}
+                  canClear={selectedTopics.length > 0 || Boolean(title.trim())}
+                />
 
-                <div className="field-row">
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-                    <span className="field-label" id="topics-label">
-                      Topics ({selectedTopics.length} of {classTopics.length} selected)
-                    </span>
-                    <button
-                      type="button"
-                      className="linklike small"
-                      onClick={toggleSelectAll}
-                    >
-                      {selectedTopics.length === classTopics.length ? "Deselect all" : "Select all"}
-                    </button>
-                  </div>
-                  <div className="choices" role="group" aria-labelledby="topics-label">
-                    {classTopics.map((t) => {
-                      const on = selectedTopics.includes(t.key);
-                      return (
-                        <button
-                          key={t.key}
-                          type="button"
-                          className={on ? "on" : ""}
-                          aria-pressed={on}
-                          onClick={() => toggleTopic(t.key)}
-                        >
-                          {t.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                <StepFlow
+                  steps={testSteps}
+                  activeStep={currentStep}
+                  onStepClick={(stepId) => setCurrentStep(stepId)}
+                />
 
-                <div className="field-row">
-                  <span className="field-label" id="count-label">Number of questions</span>
-                  <div className="choices" role="group" aria-labelledby="count-label">
-                    {QUESTION_COUNTS.map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        className={count === c ? "on" : ""}
-                        aria-pressed={count === c}
-                        onClick={() => setCount(c)}
-                      >
-                        {c}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <form onSubmit={handleStepAction} className="selfstudy">
+                  {currentStep === 1 && (
+                    <div className="step-content">
+                      {classes.length > 1 ? (
+                        <div className="field-row">
+                          <label className="field-label" htmlFor="tc-class">Class</label>
+                          <select
+                            id="tc-class"
+                            value={classCode}
+                            onChange={(e) => handleClassChange(e.target.value)}
+                          >
+                            {classes.map((c) => (
+                              <option key={c.code} value={c.code}>
+                                {c.name} (Class {c.grade})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ) : (
+                        <div className="field-row">
+                          <span className="field-label">Class</span>
+                          <b>{classes[0]?.name} (Class {classes[0]?.grade})</b>
+                        </div>
+                      )}
 
-                <div className="field-row">
-                  <label className="field-label" htmlFor="test-title">Test name</label>
-                  <input
-                    id="test-title"
-                    value={title}
-                    onChange={(e) => {
-                      setTitle(e.target.value);
-                      setTitleTouched(true);
-                    }}
-                    placeholder="e.g. Unit 1 Maths Test"
-                    maxLength={120}
-                    required
-                  />
-                </div>
+                      <div className="field-row">
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+                          <span className="field-label" id="topics-label">
+                            Topics ({selectedTopics.length} of {classTopics.length} selected)
+                          </span>
+                          <button
+                            type="button"
+                            className="linklike small"
+                            onClick={toggleSelectAll}
+                          >
+                            {selectedTopics.length === classTopics.length ? "Deselect all" : "Select all"}
+                          </button>
+                        </div>
+                        <div className="choices" role="group" aria-labelledby="topics-label">
+                          {classTopics.map((t) => {
+                            const on = selectedTopics.includes(t.key);
+                            return (
+                              <button
+                                key={t.key}
+                                type="button"
+                                className={on ? "on" : ""}
+                                aria-pressed={on}
+                                onClick={() => toggleTopic(t.key)}
+                              >
+                                {t.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
-                {currentClass?.ai_approved_count > 0 && (
-                  <div className="field-row">
-                    <label className="check">
-                      <input
-                        type="checkbox"
-                        checked={includeAi}
-                        onChange={(e) => setIncludeAi(e.target.checked)}
+                  {currentStep === 2 && (
+                    <div className="step-content">
+                      <div className="field-row">
+                        <span className="field-label" id="count-label">Number of questions</span>
+                        <div className="choices" role="group" aria-labelledby="count-label">
+                          {QUESTION_COUNTS.map((c) => (
+                            <button
+                              key={c}
+                              type="button"
+                              className={count === c ? "on" : ""}
+                              aria-pressed={count === c}
+                              onClick={() => setCount(c)}
+                            >
+                              {c}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="field-row">
+                        <label className="field-label" htmlFor="test-title">Test name</label>
+                        <input
+                          id="test-title"
+                          value={title}
+                          onChange={(e) => {
+                            setTitle(e.target.value);
+                            setTitleTouched(true);
+                          }}
+                          placeholder="e.g. Unit 1 Maths Test"
+                          maxLength={120}
+                          required
+                        />
+                      </div>
+
+                      {currentClass?.ai_approved_count > 0 && (
+                        <div className="field-row">
+                          <label className="check">
+                            <input
+                              type="checkbox"
+                              checked={includeAi}
+                              onChange={(e) => setIncludeAi(e.target.checked)}
+                            />
+                            Include approved AI questions ({currentClass.ai_approved_count} available for this class)
+                          </label>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {currentStep === 3 && (
+                    <div className="step-content">
+                      <ReviewList
+                        items={[
+                          {
+                            label: "Class",
+                            value: `${currentClass?.name || classCode} (Class ${currentClass?.grade})`,
+                            onEdit: () => setCurrentStep(1),
+                            editLabel: "Change class",
+                          },
+                          {
+                            label: "Topics",
+                            value: selectedTopics.length > 0
+                              ? selectedTopics.map((k) => classTopics.find((t) => t.key === k)?.name || k).join(", ")
+                              : "None selected",
+                            onEdit: () => setCurrentStep(1),
+                            editLabel: "Change topics",
+                          },
+                          {
+                            label: "Number of questions",
+                            value: `${count} questions`,
+                            onEdit: () => setCurrentStep(2),
+                            editLabel: "Change count",
+                          },
+                          {
+                            label: "Test name",
+                            value: title || "Untitled test",
+                            onEdit: () => setCurrentStep(2),
+                            editLabel: "Change test name",
+                          },
+                          ...(currentClass?.ai_approved_count > 0
+                            ? [
+                                {
+                                  label: "AI questions",
+                                  value: includeAi ? "Included" : "Standard questions only",
+                                  onEdit: () => setCurrentStep(2),
+                                  editLabel: "Change AI setting",
+                                },
+                              ]
+                            : []),
+                        ]}
                       />
-                      Include approved AI questions ({currentClass.ai_approved_count} available for this class)
-                    </label>
-                  </div>
-                )}
+                    </div>
+                  )}
 
-                {formError && <p className="error" role="alert">{formError}</p>}
+                  {formError && <p className="error" role="alert">{formError}</p>}
+                </form>
 
-                <div className="action-row" style={{ marginTop: "14px" }}>
-                  <button
-                    type="submit"
-                    className="btn"
-                    disabled={busy || selectedTopics.length === 0 || !title.trim()}
-                  >
-                    {busy ? "Creating test..." : "Give this test"}
-                  </button>
-                </div>
-              </form>
+                <ActionBar
+                  progressText={`Step ${currentStep} of 3`}
+                  progressValue={(currentStep / 3) * 100}
+                  actionLabel={
+                    currentStep === 1
+                      ? "Next: Questions"
+                      : currentStep === 2
+                      ? "Next: Review and give"
+                      : busy
+                      ? "Giving test..."
+                      : "Give this test"
+                  }
+                  onAction={handleStepAction}
+                  missing={missingReason}
+                  onBlocked={handleBlocked}
+                  secondaryActions={
+                    currentStep > 1 ? (
+                      <button
+                        type="button"
+                        className="btn quiet small"
+                        onClick={() => setCurrentStep((s) => s - 1)}
+                      >
+                        ← Back
+                      </button>
+                    ) : null
+                  }
+                />
+              </div>
             )}
-          </section>
+          </Panel>
 
           {/* Write questions with AI section */}
-          <section className="band" id="ai-write" style={{ marginTop: "24px" }}>
-            <h2>Write questions with AI</h2>
+          <Panel kicker="Artificial Intelligence" title="Write questions with AI" id="ai-write">
             <p className="muted">
               Generate new questions grounded in your textbook or syllabus topics with Gemini. Questions are checked and saved unapproved for your review.
             </p>
@@ -586,11 +804,10 @@ export default function TeacherTests() {
                 </div>
               </div>
             )}
-          </section>
+          </Panel>
 
           {/* Existing tests list across all classes */}
-          <section className="band" id="existing-tests" style={{ marginTop: "24px" }}>
-            <h2>All tests</h2>
+          <Panel kicker="All classes" title="All tests" id="existing-tests">
             {tests.length === 0 ? (
               <p className="muted">No tests have been set yet.</p>
             ) : (
@@ -617,7 +834,7 @@ export default function TeacherTests() {
                 ))}
               </ul>
             )}
-          </section>
+          </Panel>
         </>
       )}
     </main>

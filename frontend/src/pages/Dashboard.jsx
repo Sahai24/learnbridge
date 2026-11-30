@@ -3,6 +3,12 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api.js";
 import { ErrorNote, GapTag, GradeSelect, Loading, ScriptSwitch, SubjectTabs, useFetch } from "../components/bits.jsx";
 import { AccuracyLine, HBars, Kpis, Pips } from "../components/charts.jsx";
+import PageHead from "../components/PageHead.jsx";
+import Panel from "../components/Panel.jsx";
+import NextStepCard from "../components/NextStepCard.jsx";
+import StudentRail from "../components/StudentRail.jsx";
+import { getStudentNextStep } from "../nextStep.js";
+import { calculateStudentRail } from "../studentRail.js";
 
 const LEVELS = [
   ["easy", "Easy", "Start gently"],
@@ -10,7 +16,7 @@ const LEVELS = [
   ["hard", "Hard", "A real challenge"],
 ];
 
-function SetPinPrompt({ onSaved }) {
+function SetPinPrompt({ onSaved, inline = false }) {
   const [pin, setPin] = useState("");
   const [pinConfirm, setPinConfirm] = useState("");
   const [error, setError] = useState(null);
@@ -37,44 +43,56 @@ function SetPinPrompt({ onSaved }) {
     }
   }
 
+  const formBody = (
+    <form onSubmit={savePin} className="inline-form pin-form-inline" style={{ flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
+      <label htmlFor="set-pin" className="sr-only">Choose a 4–6 digit PIN</label>
+      <input
+        id="set-pin"
+        type="password"
+        inputMode="numeric"
+        maxLength={6}
+        placeholder="4–6 digit PIN"
+        value={pin}
+        onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+        autoComplete="new-password"
+        required
+      />
+      <label htmlFor="set-pin-confirm" className="sr-only">Confirm PIN</label>
+      <input
+        id="set-pin-confirm"
+        type="password"
+        inputMode="numeric"
+        maxLength={6}
+        placeholder="Confirm PIN"
+        value={pinConfirm}
+        onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, ""))}
+        autoComplete="new-password"
+        required
+      />
+      <button className="btn next-step-btn" disabled={busy || pin.length < 4 || pinConfirm.length < 4}>
+        {busy ? "Saving..." : "Save PIN"} <span aria-hidden="true">→</span>
+      </button>
+      {error && <span className="error small" role="alert">{error}</span>}
+    </form>
+  );
+
+  if (inline) {
+    return (
+      <div id="sec-pin">
+        {formBody}
+      </div>
+    );
+  }
+
   return (
-    <div className="band tight" role="region" aria-label="Set student PIN" style={{ margin: "1rem 0", background: "var(--yellow-1, #fffbeb)", borderColor: "var(--yellow-5, #ecc94b)" }}>
-      <p style={{ fontWeight: 600, color: "var(--yellow-9, #744210)", margin: "0 0 0.25rem" }}>
+    <div id="sec-pin" className="band tight pin-prompt-box" role="region" aria-label="Set student PIN">
+      <p className="pin-prompt-title">
         Set a PIN to protect your class account
       </p>
-      <p className="small muted" style={{ margin: "0 0 0.75rem" }}>
+      <p className="small muted pin-prompt-desc">
         Choose a 4 to 6 digit PIN so you can resume your class progress anytime with "I have been here before".
       </p>
-      <form onSubmit={savePin} className="inline-form" style={{ flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
-        <label htmlFor="set-pin" className="sr-only">Choose a 4–6 digit PIN</label>
-        <input
-          id="set-pin"
-          type="password"
-          inputMode="numeric"
-          maxLength={6}
-          placeholder="4–6 digit PIN"
-          value={pin}
-          onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-          autoComplete="new-password"
-          required
-        />
-        <label htmlFor="set-pin-confirm" className="sr-only">Confirm PIN</label>
-        <input
-          id="set-pin-confirm"
-          type="password"
-          inputMode="numeric"
-          maxLength={6}
-          placeholder="Confirm PIN"
-          value={pinConfirm}
-          onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, ""))}
-          autoComplete="new-password"
-          required
-        />
-        <button className="btn small" disabled={busy || pin.length < 4 || pinConfirm.length < 4}>
-          {busy ? "Saving..." : "Save PIN"}
-        </button>
-        {error && <span className="error small" role="alert">{error}</span>}
-      </form>
+      {formBody}
     </div>
   );
 }
@@ -468,46 +486,46 @@ export default function Dashboard() {
       {error && <ErrorNote error={error} onRetry={reload} />}
       {data && (
         <>
-          <div className="head-row">
-            <div>
-              <h1>Hi, {data.learner.name}</h1>
-              <p className="muted">
-                Class {data.learner.grade}
-                {data.class ? <> · in <b>{data.class.name}</b>. Your teacher can see your progress.</> : <>. You are not in a class yet, so no teacher can see your progress. Have a class code?</>}
-              </p>
-              {!data.class && <JoinClass onJoined={reload} />}
-            </div>
-          </div>
+          <PageHead
+            kicker={`Class ${data.learner.grade}${data.class ? ` · in ${data.class.name}` : ""}`}
+            title={`Hi, ${data.learner.name}`}
+            lede={data.class ? "Your teacher can see your progress." : "You are not in a class yet, so no teacher can see your progress. Have a class code?"}
+            actions={!data.class ? <JoinClass onJoined={reload} /> : null}
+          />
 
-          {data.needs_pin && <SetPinPrompt onSaved={reload} />}
+          <NextStepCard
+            nextStep={getStudentNextStep({ ...data, tests: testsData?.tests })}
+            onAction={(step) => {
+              if (step.actionTarget) {
+                const sel = step.actionTarget.startsWith("#") ? step.actionTarget : `#${step.actionTarget}`;
+                const el = document.querySelector(sel);
+                el?.scrollIntoView({ behavior: "smooth" });
+                const focusable = el?.matches("input, select, textarea, button") ? el : el?.querySelector("input, select, textarea, button");
+                focusable?.focus();
+              }
+            }}
+          >
+            {data.needs_pin && <SetPinPrompt inline onSaved={reload} />}
+          </NextStepCard>
 
-          <div className="quick-actions-bar no-print">
-            <span className="quick-actions-label">Quick actions:</span>
-            <div className="quick-actions-links">
-              <Link to="/learn/play" className="btn small">Continue practice</Link>
-              <a href="#sec-tests" className="btn quiet small">Take a test</a>
-              <a href="#self-study" className="btn quiet small">Self study</a>
-            </div>
-          </div>
+          <StudentRail stages={calculateStudentRail(data)} />
 
           <SubjectTabs subjects={data.subjects} value={data.subject} onChange={pickSubject} hint={phaseHint} />
 
           {data.phase === "diagnostic" ? (
-            <section className="band" id="sec-action">
-              <h2>Take the {subjectName} quick check</h2>
+            <Panel kicker="Quick check" title={`Take the ${subjectName} quick check`} id="sec-action">
               <p className="lede">
                 {data.diagnostic.done === 0
                   ? `A few short questions show where you are strong in ${subjectName} and where to help. Then this page fills with your topics and progress.`
                   : `You have done ${data.diagnostic.done} of about ${data.diagnostic.total} questions.`}
               </p>
               <Link className="btn" to="/learn/play">{data.diagnostic.done === 0 ? "Start the quick check" : "Continue the quick check"}</Link>
-            </section>
+            </Panel>
           ) : (
-            <section className="band" id="sec-action">
+            <Panel kicker="Practice" title={data.mode ? "Continue your self study" : data.next ? `Practise ${data.next.skill}` : "Keep practising"} id="sec-action">
               {data.mode ? (
                 <div>
                   <span className="badge">Active self study</span>
-                  <h2>Continue your self study</h2>
                   <p className="lede">
                     {data.mode.subject === data.subject ? "" : `${data.mode.subject}: `}{data.skills.find((s) => s.key === data.mode.skill)?.name || data.mode.skill}, {data.options.langs.find((l) => l.code === data.mode.lang)?.name}, level {data.mode.level}.
                   </p>
@@ -519,7 +537,6 @@ export default function Dashboard() {
               ) : data.next ? (
                 <div>
                   <span className="badge">Suggested for you</span>
-                  <h2>Practise {data.next.skill}</h2>
                   <p className="lede">{data.next.skill} in {data.next.lang}. {data.next.reason}</p>
                   <div className="action-row">
                     <button className="btn" onClick={backToRecommended}>Practise now</button>
@@ -527,14 +544,13 @@ export default function Dashboard() {
                 </div>
               ) : (
                 <div>
-                  <h2>Keep practising</h2>
                   <p className="lede">Pick any topic below to practise.</p>
                   <div className="action-row">
                     <button className="btn" onClick={() => navigate("/learn/play")}>Practise</button>
                   </div>
                 </div>
               )}
-            </section>
+            </Panel>
           )}
 
           <TestsSection

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api.js";
 import { useSession } from "../App.jsx";
+import { Loading } from "../components/bits.jsx";
 import { AuthLayout, PasswordField, PasswordRules } from "../components/AuthLayout.jsx";
 
 export function AccountPage() {
@@ -65,7 +66,7 @@ export function AccountPage() {
   if (loading) {
     return (
       <main id="main" className="page narrow">
-        <p className="muted">Loading account settings...</p>
+        <Loading label="Loading account settings" />
       </main>
     );
   }
