@@ -139,7 +139,8 @@ table.plain thead th { border-top: 0; color: var(--ink-2); font-weight: 600; fon
 .form { display: grid; gap: 6px; margin-top: 18px; max-width: 460px; }
 .form label, .form legend { font-weight: 650; margin-top: 10px; }
 .form fieldset { border: 0; padding: 0; margin: 0; }
-input[type="text"], input:not([type]), input[type="password"], select, textarea { width: 100%; padding: 0.65em 0.8em; border: 2px solid var(--ink); border-radius: 6px; background: var(--white); font: inherit; color: var(--ink); }
+input[type="text"], input[type="email"], input[type="password"], input[type="number"], input[type="search"], input[type="tel"], input[type="url"], input:not([type]), select, textarea { width: 100%; padding: 0.65em 0.8em; border: 2px solid var(--ink); border-radius: 6px; background: var(--white); font: inherit; color: var(--ink); box-sizing: border-box; }
+input[type="checkbox"], input[type="radio"] { width: auto; }
 .form .btn { justify-self: start; margin-top: 12px; }
 .block { margin-bottom: 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
 .rate { display: flex; gap: 8px; margin: 8px 0; }

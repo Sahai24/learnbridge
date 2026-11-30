@@ -1,4 +1,5 @@
 """Django settings. Everything deploy-specific comes from environment variables."""
+import mimetypes
 import os
 import socket
 import struct
@@ -7,10 +8,18 @@ from pathlib import Path
 import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
 
+# Ensure .webmanifest files are served with the standard JSON MIME type across all platforms
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
-ENV_FILE_SETTINGS = ("DEBUG", "DEV_LOGIN", "SECRET_KEY", "INSECURE_COOKIES", "GEMINI_API_KEY", "AI_MODEL", "ONLINE_TTS")
+ENV_FILE_SETTINGS = (
+    "DEBUG", "DEV_LOGIN", "SECRET_KEY", "INSECURE_COOKIES", "GEMINI_API_KEY",
+    "AI_MODEL", "EMBED_MODEL", "ONLINE_TTS", "EMAIL_HOST", "EMAIL_PORT",
+    "EMAIL_HOST_USER", "EMAIL_HOST_PASSWORD", "EMAIL_USE_TLS", "DEFAULT_FROM_EMAIL",
+    "SITE_URL", "TRUSTED_PROXY",
+)
 
 
 def _load_env_file(path):
@@ -52,7 +61,9 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "learn.middleware.HealthCheckMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    "learn.middleware.SecurityHeadersMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -79,9 +90,41 @@ TEMPLATES = [{
 DATABASES = {"default": dj_database_url.config(default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}", conn_max_age=600)}
 
 AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 8}},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
+
+PASSWORD_RESET_TIMEOUT = 3600  # 1 hour
+
+# Sessions: 8 hours by default, or 14 days with "Keep me signed in"
+SESSION_COOKIE_AGE = 28800
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+
+# Security headers
+SECURE_REFERRER_POLICY = "same-origin"
+X_FRAME_OPTIONS = "DENY"
+
+_render_url = (os.environ.get("RENDER_EXTERNAL_URL") or "").strip()
+SITE_URL = (os.environ.get("SITE_URL") or _render_url or "http://localhost:8000").rstrip("/")
+TRUSTED_PROXY = os.environ.get("TRUSTED_PROXY", "0") == "1"
+
+# Email settings
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT") or "587")
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "1") == "1"
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL") or "LearnBridge <noreply@learnbridge.local>"
+
+if EMAIL_HOST:
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+elif DEBUG:
+    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+else:
+    EMAIL_BACKEND = "django.core.mail.backends.dummy.EmailBackend"
 
 LANGUAGE_CODE = "en-in"
 TIME_ZONE = "Asia/Kolkata"
@@ -93,6 +136,7 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 # the built React app (frontend/dist) is served from the site root
 WHITENOISE_ROOT = BASE_DIR / "frontend" / "dist"
 WHITENOISE_INDEX_FILE = False
+WHITENOISE_MIMETYPES = {".webmanifest": "application/manifest+json"}
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"},
@@ -131,6 +175,7 @@ MAX_BOOK_MB = int(os.environ.get("MAX_BOOK_MB", "25"))
 # Optional: with a Gemini API key, teachers can also have questions written from the book's own text.
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 AI_MODEL = os.environ.get("AI_MODEL") or "gemini-3.1-flash-lite"     # small and low-cost
+EMBED_MODEL = os.environ.get("EMBED_MODEL") or "gemini-embedding-2"
 AI_QUESTIONS = bool(GEMINI_API_KEY)
 ONLINE_TTS = os.environ.get("ONLINE_TTS", "1") == "1"
 
@@ -139,3 +184,62 @@ if not DEBUG:
     CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SECURE_CONTENT_TYPE_NOSNIFF = True
+    # HSTS only when cookies are secure
+    if SESSION_COOKIE_SECURE:
+        SECURE_HSTS_SECONDS = 31536000
+
+    _INSECURE_KEYS = (
+        "dev-only-insecure-key",
+        "insecure-secret-key-change-me",
+        "django-insecure-compose-key-replace-in-production",
+        "local-compose-key-change-me-before-sharing",
+    )
+    if SECRET_KEY in _INSECURE_KEYS or len(SECRET_KEY) < 32:
+        import warnings
+        warnings.warn(
+            "SECURITY WARNING: SECRET_KEY is set to a default value or is shorter than 32 characters. "
+            "Set a random, cryptographically strong SECRET_KEY in production.",
+            UserWarning,
+        )
+
+# Logging configuration: console output, level controlled via LOG_LEVEL env var.
+# Sensitive information (passwords, tokens, credentials) is strictly excluded from logs.
+LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "standard": {
+            "format": "%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+            "datefmt": "%Y-%m-%d %H:%M:%S",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "standard",
+        },
+    },
+    "root": {
+        "handlers": ["console"],
+        "level": LOG_LEVEL,
+    },
+    "loggers": {
+        "django": {
+            "handlers": ["console"],
+            "level": LOG_LEVEL,
+            "propagate": False,
+        },
+        "django.security.DisallowedHost": {
+            "handlers": ["console"],
+            "level": "ERROR",
+            "propagate": False,
+        },
+        "learn": {
+            "handlers": ["console"],
+            "level": LOG_LEVEL,
+            "propagate": False,
+        },
+    },
+}

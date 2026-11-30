@@ -187,6 +187,7 @@ export default function AppLayout({ children }) {
       if (pathname === "/teacher") return "teacher-dashboard";
       if (pathname === "/teacher/books") return "teacher-books";
       if (pathname === "/feedback") return "teacher-feedback";
+      if (pathname === "/account") return "teacher-account";
       if (pathname === "/manage") return "teacher-admin";
 
       if (currentClassCode) {
@@ -204,6 +205,7 @@ export default function AppLayout({ children }) {
     }
 
     if (activeRole === "admin") {
+      if (pathname === "/account") return "admin-account";
       if (pathname === "/manage") {
         const params = new URLSearchParams(search);
         const tab = params.get("tab") || "overview";
@@ -482,6 +484,15 @@ export default function AppLayout({ children }) {
               <ul className="sidebar-list sidebar-secondary-links">
                 <li>
                   <Link
+                    to="/account"
+                    className={`sidebar-link ${activeKey === "teacher-account" ? "active" : ""}`}
+                    aria-current={activeKey === "teacher-account" ? "page" : undefined}
+                  >
+                    Account
+                  </Link>
+                </li>
+                <li>
+                  <Link
                     to="/feedback"
                     className={`sidebar-link ${activeKey === "teacher-feedback" ? "active" : ""}`}
                     aria-current={activeKey === "teacher-feedback" ? "page" : undefined}
@@ -565,6 +576,15 @@ export default function AppLayout({ children }) {
                     aria-current={activeKey === "admin-tab-feedback" ? "page" : undefined}
                   >
                     Feedback
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    to="/account"
+                    className={`sidebar-link ${activeKey === "admin-account" ? "active" : ""}`}
+                    aria-current={activeKey === "admin-account" ? "page" : undefined}
+                  >
+                    Account
                   </Link>
                 </li>
               </ul>

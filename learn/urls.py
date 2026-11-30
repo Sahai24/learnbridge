@@ -3,10 +3,13 @@ from django.urls import path, re_path
 from . import booktests, dashboards, tts, views
 
 urlpatterns = [
+    path("api/health/", views.health_check),
     path("api/session/", views.session),
     path("api/tts/", tts.tts),
     # learner
     path("api/learner/start/", views.learner_start),
+    path("api/learner/resume/", views.learner_resume),
+    path("api/learner/pin/", dashboards.learner_set_pin),
     path("api/learner/leave/", views.learner_leave),
     path("api/learner/activity/", views.learner_activity),
     path("api/learner/answer/", views.learner_answer),
@@ -21,6 +24,9 @@ urlpatterns = [
     path("api/auth/login/", views.auth_login),
     path("api/auth/logout/", views.auth_logout),
     path("api/auth/register/", views.auth_register),
+    path("api/auth/forgot/", views.auth_forgot),
+    path("api/auth/reset/", views.auth_reset),
+    path("api/auth/account/", views.auth_account),
     path("api/auth/dev/", views.auth_dev),
     path("api/auth/dev/accounts/", views.auth_dev_accounts),
     # teacher
@@ -28,12 +34,16 @@ urlpatterns = [
     path("api/teacher/classes/", views.teacher_classes),
     path("api/teacher/classes/<str:code>/", views.teacher_class),
     path("api/teacher/classes/<str:code>/learners/<int:pk>/", views.teacher_learner),
+    path("api/teacher/classes/<str:code>/learners/<int:pk>/pin/", views.teacher_learner_pin),
+    path("api/teacher/classes/<str:code>/learners/<int:pk>/export/", views.teacher_learner_export),
+    path("api/teacher/classes/<str:code>/learners/<int:pk>/delete/", views.teacher_learner_delete),
     # ebooks, tests and student reports
     path("api/teacher/tests/", booktests.teacher_all_tests),
     path("api/teacher/classes/<str:code>/books/", booktests.class_books),
     path("api/teacher/classes/<str:code>/books/<int:pk>/delete/", booktests.book_delete),
     path("api/teacher/classes/<str:code>/chapters/<int:pk>/", booktests.chapter_detail),
     path("api/teacher/classes/<str:code>/chapters/<int:pk>/generate/", booktests.chapter_generate),
+    path("api/teacher/classes/<str:code>/ai/generate/", booktests.class_ai_generate),
     path("api/teacher/classes/<str:code>/questions/<str:key>/", booktests.question_review),
     path("api/teacher/classes/<str:code>/tests/", booktests.class_tests),
     path("api/teacher/classes/<str:code>/tests/<int:pk>/", booktests.teacher_test),
@@ -47,12 +57,16 @@ urlpatterns = [
     path("api/admin/overview/", dashboards.admin_overview),
     path("api/admin/users/", dashboards.admin_users),
     path("api/admin/users/<int:pk>/", dashboards.admin_user_toggle),
+    path("api/admin/users/<int:pk>/reset-link/", dashboards.admin_user_reset_link),
     path("api/admin/items/", dashboards.admin_items),
     path("api/admin/learners/", dashboards.admin_learners),
+    path("api/admin/learners/<int:pk>/export/", dashboards.admin_learner_export),
+    path("api/admin/learners/<int:pk>/pin/", dashboards.admin_learner_pin),
     path("api/admin/learners/<int:pk>/delete/", dashboards.admin_learner_delete),
     path("api/admin/feedback/", dashboards.admin_feedback),
     path("api/admin/export/", dashboards.admin_export),
     path("api/feedback/", views.feedback),
     path("api/research/", views.research),
+    path("manifest.webmanifest", views.manifest),
     re_path(r"^(?!api/|admin/|assets/)(?P<path>.*)$", views.spa),
 ]

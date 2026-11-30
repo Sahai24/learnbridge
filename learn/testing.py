@@ -1,7 +1,7 @@
 """Class tests: one blueprint for everyone, fresh questions for each student."""
 import random
 
-from django.db import transaction
+from django.db import models, transaction
 from django.utils import timezone
 
 from engine import mathgen
@@ -23,7 +23,7 @@ def book_pool(chapter_ids):
     return Item.objects.filter(source=Item.BOOK, approved=True, chapter_id__in=chapter_ids)
 
 
-def create_test(classroom, title, chapters=(), topics=(), count=10, use_book=False):
+def create_test(classroom, title, chapters=(), topics=(), count=10, use_book=False, include_ai=False):
     """chapters are Chapter rows of this class; topics are extra skill keys chosen by hand."""
     title = title.strip()[:120]
     if not title:
@@ -40,16 +40,28 @@ def create_test(classroom, title, chapters=(), topics=(), count=10, use_book=Fal
             raise TestError("Unknown topic.")
         pairs.setdefault(t, None)
     book_ids = [ch.pk for ch in chapters] if use_book else []
-    pool = book_pool(book_ids).count()
-    if not pairs and not pool:
+
+    test_topics = set(pairs.keys())
+    pool_filter = models.Q()
+    if book_ids:
+        pool_filter = pool_filter | models.Q(chapter_id__in=book_ids)
+    if include_ai and classroom and test_topics:
+        pool_filter = pool_filter | models.Q(classroom=classroom, topic__in=test_topics)
+
+    if book_ids or (include_ai and classroom and test_topics):
+        pool_count = Item.objects.filter(source=Item.BOOK, approved=True).filter(pool_filter).distinct().count()
+    else:
+        pool_count = 0
+
+    if not pairs and not pool_count:
         raise TestError("Nothing to ask yet. Tick at least one topic, or approve some questions from the book.")
-    n_book = min(pool, count if not pairs else count // 2)
+    n_book = min(pool_count, count if not pairs else count // 2)
     n_new = count - n_book if pairs else 0
     keys = list(pairs)
     slots = [{"topic": keys[i % len(keys)], "level": LEVEL_CYCLE[(i // len(keys)) % len(LEVEL_CYCLE)],
               "chapter": pairs[keys[i % len(keys)]]} for i in range(n_new)]
     slots.sort(key=lambda s: s["level"])             # easier questions first
-    slots += [{"book": True}] * n_book
+    slots += [{"book": bool(use_book), "ai": bool(include_ai)}] * n_book
     return Test.objects.create(classroom=classroom, title=title, blueprint=slots, book_questions=book_ids)
 
 
@@ -95,17 +107,47 @@ def start_attempt(test, learner, rng=None):
     rng = rng or random.SystemRandom()
     seen = services.seen_texts(learner)
     chapters = set(test.classroom.books.values_list("chapters__id", flat=True)) if test.classroom else set()
-    pool = list(book_pool(test.book_questions)) if test.classroom else []
+    has_ai = any(s.get("ai") for s in test.blueprint)
+    has_book = bool(test.book_questions)
+    test_topics = {s.get("topic") for s in test.blueprint if s.get("topic")}
+
+    pool_filter = models.Q()
+    if has_book:
+        pool_filter = pool_filter | models.Q(chapter_id__in=test.book_questions)
+    if has_ai and test.classroom and test_topics:
+        pool_filter = pool_filter | (models.Q(classroom=test.classroom) & models.Q(topic__in=test_topics))
+
+    if test.classroom and (has_book or (has_ai and test_topics)):
+        pool = list(Item.objects.filter(source=Item.BOOK, approved=True).filter(pool_filter).distinct())
+    else:
+        pool = []
+
     rng.shuffle(pool)
     pool.sort(key=lambda it: it.text_en in seen)     # questions this learner has not had come first
     paper = []
     grade = test.classroom.grade if test.classroom else learner.grade
     for slot in test.blueprint:
-        if slot.get("book"):
+        if slot.get("book") or slot.get("ai"):
+            chosen_item = None
             if pool:
-                paper.append(pool.pop(0).key)
-            continue
-        item = services.make_item(slot["topic"], grade, slot["level"], avoid=seen)
+                if slot.get("topic"):
+                    for idx, candidate in enumerate(pool):
+                        if candidate.topic == slot["topic"]:
+                            chosen_item = pool.pop(idx)
+                            break
+                else:
+                    chosen_item = pool.pop(0)
+
+            if chosen_item:
+                seen.add(chosen_item.text_en)
+                paper.append(chosen_item.key)
+                continue
+
+            if not slot.get("topic"):
+                # If a slot cannot be filled and it has no topic, skip it as before
+                continue
+
+        item = services.make_item(slot["topic"], grade, slot.get("level", 5), avoid=seen)
         if slot.get("chapter") and slot.get("chapter") in chapters:
             item.chapter_id = slot["chapter"]
             item.save(update_fields=["chapter"])

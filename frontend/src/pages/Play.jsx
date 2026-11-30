@@ -99,6 +99,7 @@ export default function Play() {
   if (!q)
     return (
       <main id="main" className="page narrow">
+        <h1 className="sr-only">Practice question</h1>
         <div className="back-bar no-print">
           <Link to="/learn/dashboard" className="textlink back-link">Back to dashboard</Link>
         </div>
@@ -110,6 +111,7 @@ export default function Play() {
   const options = result ? result.options : q.options;
   return (
     <main id="main" className="page play">
+      <h1 className="sr-only">{q.progress.label}: {q.skill_name}</h1>
       <div className="back-bar no-print">
         <Link to="/learn/dashboard" className="textlink back-link">Back to dashboard</Link>
       </div>

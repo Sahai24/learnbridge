@@ -10,24 +10,142 @@ const LEVELS = [
   ["hard", "Hard", "A real challenge"],
 ];
 
+function SetPinPrompt({ onSaved }) {
+  const [pin, setPin] = useState("");
+  const [pinConfirm, setPinConfirm] = useState("");
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  async function savePin(e) {
+    e.preventDefault();
+    if (pin.length < 4 || pin.length > 6 || !/^\d+$/.test(pin)) {
+      setError("PIN must be 4 to 6 digits.");
+      return;
+    }
+    if (pin !== pinConfirm) {
+      setError("PINs do not match.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post("/api/learner/pin/", { pin, pin_confirm: pinConfirm });
+      onSaved();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="band tight" role="region" aria-label="Set student PIN" style={{ margin: "1rem 0", background: "var(--yellow-1, #fffbeb)", borderColor: "var(--yellow-5, #ecc94b)" }}>
+      <p style={{ fontWeight: 600, color: "var(--yellow-9, #744210)", margin: "0 0 0.25rem" }}>
+        Set a PIN to protect your class account
+      </p>
+      <p className="small muted" style={{ margin: "0 0 0.75rem" }}>
+        Choose a 4 to 6 digit PIN so you can resume your class progress anytime with "I have been here before".
+      </p>
+      <form onSubmit={savePin} className="inline-form" style={{ flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
+        <label htmlFor="set-pin" className="sr-only">Choose a 4–6 digit PIN</label>
+        <input
+          id="set-pin"
+          type="password"
+          inputMode="numeric"
+          maxLength={6}
+          placeholder="4–6 digit PIN"
+          value={pin}
+          onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+          autoComplete="new-password"
+          required
+        />
+        <label htmlFor="set-pin-confirm" className="sr-only">Confirm PIN</label>
+        <input
+          id="set-pin-confirm"
+          type="password"
+          inputMode="numeric"
+          maxLength={6}
+          placeholder="Confirm PIN"
+          value={pinConfirm}
+          onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, ""))}
+          autoComplete="new-password"
+          required
+        />
+        <button className="btn small" disabled={busy || pin.length < 4 || pinConfirm.length < 4}>
+          {busy ? "Saving..." : "Save PIN"}
+        </button>
+        {error && <span className="error small" role="alert">{error}</span>}
+      </form>
+    </div>
+  );
+}
+
 function JoinClass({ onJoined }) {
   const [code, setCode] = useState("");
+  const [pin, setPin] = useState("");
+  const [pinConfirm, setPinConfirm] = useState("");
   const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+
   async function join(e) {
     e.preventDefault();
     setError(null);
+    if (pin.length < 4 || pin.length > 6 || !/^\d+$/.test(pin)) {
+      setError("PIN must be 4 to 6 digits.");
+      return;
+    }
+    if (pin !== pinConfirm) {
+      setError("PINs do not match.");
+      return;
+    }
+    setBusy(true);
     try {
-      await api.post("/api/learner/join/", { code });
+      await api.post("/api/learner/join/", { code, pin, pin_confirm: pinConfirm });
       onJoined();
     } catch (err) {
       setError(err.message);
+      setBusy(false);
     }
   }
+
   return (
-    <form onSubmit={join} className="inline-form">
-      <label htmlFor="jc">Class code</label>
-      <input id="jc" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} maxLength={8} placeholder="From your teacher" autoComplete="off" />
-      <button className="btn small" disabled={!code.trim()}>Join class</button>
+    <form onSubmit={join} className="inline-form" style={{ flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
+      <label htmlFor="jc" className="sr-only">Class code</label>
+      <input
+        id="jc"
+        value={code}
+        onChange={(e) => setCode(e.target.value.toUpperCase())}
+        maxLength={8}
+        placeholder="Class code"
+        autoComplete="off"
+        required
+      />
+      <label htmlFor="jc-pin" className="sr-only">Choose a 4–6 digit PIN</label>
+      <input
+        id="jc-pin"
+        type="password"
+        inputMode="numeric"
+        maxLength={6}
+        placeholder="4–6 digit PIN"
+        value={pin}
+        onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+        autoComplete="new-password"
+        required
+      />
+      <label htmlFor="jc-pin-confirm" className="sr-only">Confirm PIN</label>
+      <input
+        id="jc-pin-confirm"
+        type="password"
+        inputMode="numeric"
+        maxLength={6}
+        placeholder="Confirm PIN"
+        value={pinConfirm}
+        onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, ""))}
+        autoComplete="new-password"
+        required
+      />
+      <button className="btn small" disabled={busy || !code.trim() || pin.length < 4 || pinConfirm.length < 4}>
+        {busy ? "Joining..." : "Join class"}
+      </button>
       {error && <span className="error small" role="alert">{error}</span>}
     </form>
   );
@@ -360,6 +478,8 @@ export default function Dashboard() {
               {!data.class && <JoinClass onJoined={reload} />}
             </div>
           </div>
+
+          {data.needs_pin && <SetPinPrompt onSaved={reload} />}
 
           <div className="quick-actions-bar no-print">
             <span className="quick-actions-label">Quick actions:</span>

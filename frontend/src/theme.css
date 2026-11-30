@@ -16,7 +16,7 @@ body { background: var(--paper); }
 .btn.quiet:hover:not(:disabled) { box-shadow: none; }
 .scripts { border-radius: var(--radius-round); box-shadow: var(--shadow-2); }
 .demo { border: 0; border-radius: var(--radius-3); box-shadow: var(--shadow-5); }
-input[type="text"], input:not([type]), input[type="password"], select, textarea, .rate label, .choices button { border-radius: var(--radius-2); }
+input[type="text"], input[type="email"], input[type="password"], input[type="number"], input[type="search"], input[type="tel"], input[type="url"], input:not([type]), select, textarea, .rate label, .choices button { border-radius: var(--radius-2); }
 .recommend, .panel, .helpbox, .words { border-radius: var(--radius-3); box-shadow: var(--shadow-2); }
 
 /* the slate */
@@ -799,4 +799,212 @@ input[type="text"], input:not([type]), input[type="password"], select, textarea,
     z-index: 150;
     backdrop-filter: blur(2px);
   }
+}
+
+/* ---------- Auth & Account ---------- */
+.auth-page {
+  min-height: calc(100vh - 120px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px 48px;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 440px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-3);
+  box-shadow: var(--shadow-3);
+  padding: clamp(24px, 5vw, 36px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.auth-header h1 {
+  font-size: clamp(1.5rem, 3.5vw, 1.85rem);
+  line-height: 1.2;
+  margin-bottom: 0.3em;
+}
+
+.auth-subtitle {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.auth-banner {
+  padding: 10px 14px;
+  border-radius: var(--radius-2);
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.auth-banner.notice {
+  background: var(--paper-2);
+  color: var(--ink);
+}
+
+.auth-banner.error {
+  background: var(--red-2, #ffe3e3);
+  color: var(--red-9, #9b2316);
+  border-left: 3px solid var(--red-8, #c92a2a);
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0;
+}
+
+.form-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field-label-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.field-label-row label {
+  font-weight: 650;
+  font-size: 0.95rem;
+}
+
+.caps-lock-hint {
+  font-size: 0.78rem;
+  color: #b05a00;
+  font-weight: 600;
+}
+
+.password-input-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-input-wrapper .password-input {
+  width: 100%;
+  padding-right: 4.2rem;
+}
+
+.btn-pw-toggle {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: transparent;
+  border: 0;
+  color: var(--ink-2);
+  font-size: 0.82rem;
+  font-weight: 650;
+  padding: 4px 8px;
+  border-radius: var(--radius-1, 4px);
+  cursor: pointer;
+}
+
+.btn-pw-toggle:hover {
+  background: var(--paper-2);
+  color: var(--ink);
+}
+
+.btn-pw-toggle:focus-visible {
+  outline: 2px solid var(--focus);
+}
+
+.password-rules-box {
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-2);
+  padding: 10px 14px;
+}
+
+.rules-heading {
+  font-weight: 650;
+  display: block;
+  margin-bottom: 4px;
+}
+
+.rules-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.rule-met {
+  color: #1b6b49;
+  font-weight: 600;
+}
+
+.rule-unmet {
+  color: var(--ink-2);
+}
+
+.auth-row-options {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 4px;
+  margin-bottom: 4px;
+}
+
+.auth-row-options .check {
+  margin: 0;
+  font-weight: 500;
+  font-size: 0.9rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.auth-row-options .check input[type="checkbox"] {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  accent-color: var(--ink);
+  cursor: pointer;
+}
+
+.auth-forgot-link {
+  font-size: 0.9rem;
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.auth-forgot-link:hover {
+  color: var(--ink);
+}
+
+.auth-footer {
+  margin-top: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: 0.92rem;
+  text-align: center;
+}
+
+.account-page .band {
+  padding: 24px 0;
+}
+
+.account-page dl.facts dt {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
+.account-page dl.facts dd {
+  font-weight: 650;
 }

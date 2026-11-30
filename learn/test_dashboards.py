@@ -23,9 +23,13 @@ class StudentDashboardTests(TestCase):
         cls.classroom = Classroom.objects.create(name="4B", teacher=cls.teacher, grade=4)
         cls.class6 = Classroom.objects.create(name="6A", teacher=cls.teacher, grade=6)
 
-    def student(self, code="", grade=4):
+    def student(self, code="", grade=4, pin="1234", pin_confirm="1234"):
         c = Client()
-        post(c, "/api/learner/start/", {"name": "Asha", "code": code, "grade": grade})
+        payload = {"name": "Asha", "code": code, "grade": grade}
+        if code:
+            payload["pin"] = pin
+            payload["pin_confirm"] = pin_confirm
+        post(c, "/api/learner/start/", payload)
         return c
 
     def test_dashboard_needs_a_learner(self):
@@ -132,8 +136,8 @@ class StudentDashboardTests(TestCase):
         t = Client()
         t.login(username="t1", password="pass-word-1")
         self.assertEqual(len(t.get(f"/api/teacher/classes/{self.classroom.code}/").json()["rows"]), 0)
-        self.assertEqual(post(c, "/api/learner/join/", {"code": "NOPE99"}).status_code, 400)
-        r = post(c, "/api/learner/join/", {"code": self.classroom.code.lower()})
+        self.assertEqual(post(c, "/api/learner/join/", {"code": "NOPE99", "pin": "1234", "pin_confirm": "1234"}).status_code, 400)
+        r = post(c, "/api/learner/join/", {"code": self.classroom.code.lower(), "pin": "1234", "pin_confirm": "1234"})
         self.assertEqual(r.status_code, 200)
         rows = t.get(f"/api/teacher/classes/{self.classroom.code}/").json()["rows"]
         self.assertEqual([x["learner"]["name"] for x in rows], ["Asha"])
@@ -141,7 +145,7 @@ class StudentDashboardTests(TestCase):
 
     def test_joining_a_class_before_answering_moves_the_learner_to_its_class_level(self):
         c = self.student(grade=2)
-        r = post(c, "/api/learner/join/", {"code": self.class6.code})
+        r = post(c, "/api/learner/join/", {"code": self.class6.code, "pin": "1234", "pin_confirm": "1234"})
         self.assertEqual(r.json()["class"]["grade"], 6)
         d = c.get("/api/learner/dashboard/").json()
         self.assertEqual(d["learner"]["grade"], 6)
@@ -151,7 +155,7 @@ class StudentDashboardTests(TestCase):
     def test_joining_after_answering_keeps_the_learners_own_level(self):
         c = self.student(grade=4)
         answer_current(c)
-        post(c, "/api/learner/join/", {"code": self.class6.code})
+        post(c, "/api/learner/join/", {"code": self.class6.code, "pin": "1234", "pin_confirm": "1234"})
         self.assertEqual(c.get("/api/learner/dashboard/").json()["learner"]["grade"], 4)
 
 
@@ -170,10 +174,10 @@ class TeacherDashboardTests(TestCase):
 
     def test_overview_counts_only_my_classes_and_flags_learners_who_need_help(self):
         mine = Client()
-        post(mine, "/api/learner/start/", {"name": "Meera", "code": self.c1.code})
+        post(mine, "/api/learner/start/", {"name": "Meera", "code": self.c1.code, "pin": "1234", "pin_confirm": "1234"})
         finish_quick_check(mine, correct=False)               # gets everything wrong: gaps everywhere
         other = Client()
-        post(other, "/api/learner/start/", {"name": "Zed", "code": self.c2.code})
+        post(other, "/api/learner/start/", {"name": "Zed", "code": self.c2.code, "pin": "1234", "pin_confirm": "1234"})
         finish_quick_check(other)
         post(Client(), "/api/learner/start/", {"name": "Nobody", "grade": 4})   # no class: belongs to nobody
 
@@ -191,7 +195,7 @@ class TeacherDashboardTests(TestCase):
 
     def test_the_overview_spans_subjects(self):
         c = Client()
-        post(c, "/api/learner/start/", {"name": "Meera", "code": self.c1.code})
+        post(c, "/api/learner/start/", {"name": "Meera", "code": self.c1.code, "pin": "1234", "pin_confirm": "1234"})
         finish_quick_check(c, correct=False)
         post(c, "/api/learner/subject/", {"subject": "science"})
         finish_quick_check(c, correct=False)
@@ -203,7 +207,7 @@ class TeacherDashboardTests(TestCase):
 
     def test_a_learner_who_has_not_started_is_counted_but_not_flagged(self):
         c = Client()
-        post(c, "/api/learner/start/", {"name": "Late", "code": self.c1.code})
+        post(c, "/api/learner/start/", {"name": "Late", "code": self.c1.code, "pin": "1234", "pin_confirm": "1234"})
         t = Client()
         t.login(username="t1", password="pass-word-1")
         d = t.get("/api/teacher/overview/").json()
@@ -302,9 +306,14 @@ class AdminDashboardTests(TestCase):
         learner = Learner.objects.first()
         n = learner.responses.count()
         total = Response.objects.count()
-        self.assertEqual(post(a, f"/api/admin/learners/{learner.pk}/delete/").status_code, 200)
+        # Deleting without confirm_name returns 400
+        self.assertEqual(post(a, f"/api/admin/learners/{learner.pk}/delete/").status_code, 400)
+        # Deleting with mismatched name returns 400
+        self.assertEqual(post(a, f"/api/admin/learners/{learner.pk}/delete/", {"confirm_name": "wrong"}).status_code, 400)
+        # Deleting with matching name returns 200
+        self.assertEqual(post(a, f"/api/admin/learners/{learner.pk}/delete/", {"confirm_name": learner.name}).status_code, 200)
         self.assertEqual(Response.objects.count(), total - n)
-        self.assertEqual(post(a, f"/api/admin/learners/{learner.pk}/delete/").status_code, 404)
+        self.assertEqual(post(a, f"/api/admin/learners/{learner.pk}/delete/", {"confirm_name": learner.name}).status_code, 404)
 
     def test_admin_creates_teacher_and_validation(self):
         a = self.as_admin()

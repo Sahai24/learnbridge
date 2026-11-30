@@ -90,7 +90,7 @@ class BookAndTestTests(TestCase):
 
     def student(self, name="Asha"):
         c = Client()
-        post(c, "/api/learner/start/", {"name": name, "code": "CLASS4"})
+        post(c, "/api/learner/start/", {"name": name, "code": "CLASS4", "pin": "1234", "pin_confirm": "1234"})
         return c
 
     def upload(self, c, name="maths.txt", data=BOOK.encode()):
@@ -252,11 +252,25 @@ class BookAndTestTests(TestCase):
         self.assertGreater(tests[0]["done"], 0)             # the demo has a finished test to look at
 
     # ---- AI-written questions -------------------------------------------------
-    def fake_answer(self, prompt):
-        good = {"question": "What is 2/4 in its simplest form?", "options": ["1/2", "2/2", "1/4", "4/2"], "answer_index": 0,
-                "topic": "maths.frac", "difficulty": "medium", "explanation": "Divide both by 2.",
-                "wrong_reasons": ["", "Divided only the bottom.", "Divided only the top.", "Turned it upside down."]}
-        return {"questions": [good, {**good, "options": ["a", "a", "b", "c"]}, {**good, "answer_index": 9}]}
+    def fake_answer(self, prompt, schema=None, system=None):
+        if schema == aiquestions.VERIFY_SCHEMA:
+            return {"verifications": [{"question_index": 0, "solved_answer_index": 0}]}
+        good = {
+            "text": {"en": "What is 2/4 in its simplest form?"},
+            "options": {"en": ["1/2", "2/2", "1/4", "4/2"]},
+            "answer_index": 0,
+            "topic": "maths.frac",
+            "difficulty": "medium",
+            "explanation": "Divide both by 2.",
+            "wrong_reasons": ["", "Divided only the bottom.", "Divided only the top.", "Turned it upside down."],
+        }
+        return {
+            "questions": [
+                good,
+                {**good, "options": {"en": ["a", "a", "b", "c"]}},
+                {**good, "answer_index": 9},
+            ]
+        }
 
     def test_long_chapters_are_cut_down_before_sending(self):
         text = "a" * 50_000 + "b" * 50_000

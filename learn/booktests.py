@@ -1,6 +1,6 @@
 """API for ebooks, class tests and student reports."""
 from django.conf import settings
-from django.db import transaction
+from django.db import models, transaction
 from django.http import Http404, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
@@ -9,7 +9,7 @@ from engine import books, mathgen
 from engine import config as C
 from engine.curriculum import topic_name
 
-from . import aiquestions, reports, testing
+from . import aiquestions, rag, reports, services, testing
 from .dashboards import learner_required
 from .models import Attempt, Book, Chapter, Item, Learner, Test
 from .views import _class_for, _is_demo, body, err, teacher_required
@@ -84,9 +84,10 @@ def class_books(request, code):
         book = Book.objects.create(classroom=classroom, title=title[:120], filename=upload.name[:200])
         for n, ch in enumerate(chapters, 1):
             text = ch["text"].replace("\x00", "")        # PostgreSQL refuses NUL characters
-            Chapter.objects.create(book=book, number=n, title=ch["title"].replace("\x00", ""), text=text,
-                                   page_start=ch["page_start"], page_end=ch["page_end"],
-                                   topics=books.detect_topics(ch["title"], text))
+            chapter_obj = Chapter.objects.create(book=book, number=n, title=ch["title"].replace("\x00", ""), text=text,
+                                                 page_start=ch["page_start"], page_end=ch["page_end"],
+                                                 topics=books.detect_topics(ch["title"], text))
+            rag.build_chunks(chapter_obj)
     return JsonResponse({"ok": True, "id": book.pk, "chapters": len(chapters)})
 
 
@@ -113,6 +114,23 @@ def _question_row(item):
     return {"key": item.key, "text": item.text_en, "options": item.options_for("en"), "answer": item.answer,
             "topic": topic_name(item.topic), "approved": item.approved,
             "explanation": item.meta.get("explanation", "")}
+
+
+def _ai_question_detail(item):
+    return {
+        "key": item.key,
+        "class_code": item.classroom.code if item.classroom else (item.chapter.book.classroom.code if item.chapter else ""),
+        "class_name": item.classroom.name if item.classroom else (item.chapter.book.classroom.name if item.chapter else ""),
+        "topic": topic_name(item.topic),
+        "topic_key": item.topic,
+        "text": {l: item.text(l) for l in ("en", "hi", "kn") if item.text(l)},
+        "options": {l: item.options_for(l) for l in ("en", "hi", "kn") if item.options_for(l)},
+        "answer": item.answer,
+        "explanation": item.meta.get("explanation", ""),
+        "passage_text": item.meta.get("passage_text", []),
+        "chapter_title": item.chapter.title if item.chapter else None,
+        "approved": item.approved,
+    }
 
 
 @_writes_allowed
@@ -147,9 +165,54 @@ def chapter_generate(request, code, pk):
 
 @_writes_allowed
 @require_http_methods(["POST"])
+def class_ai_generate(request, code):
+    classroom = _class_for(request, code)
+    d = body(request)
+    topics = d.get("topics") if isinstance(d.get("topics"), list) else []
+    allowed_topics = set(services.topics_for("maths", classroom.grade))
+    if topics and any(t not in allowed_topics for t in topics):
+        return err("Unknown topic or topic not suitable for this class level.", 400)
+
+    count = _int(d.get("count"), 5)
+    difficulty = str(d.get("difficulty", "medium"))
+    langs = d.get("langs") if isinstance(d.get("langs"), list) else ["en", "hi", "kn"]
+
+    chapter = None
+    if d.get("chapter") is not None and str(d.get("chapter")).strip() != "":
+        chapter_id = _int(d.get("chapter"))
+        if not chapter_id:
+            return err("Chapter not found.", 404)
+        chapter = Chapter.objects.filter(pk=chapter_id, book__classroom=classroom).first()
+        if not chapter:
+            return err("Chapter not found for this class.", 404)
+
+    try:
+        saved, note = aiquestions.generate(
+            target=chapter or classroom,
+            grade=classroom.grade,
+            count=count,
+            topics=[str(t) for t in topics] if topics else None,
+            difficulty=difficulty,
+            langs=langs,
+            classroom=classroom,
+        )
+    except aiquestions.AIError as e:
+        return err(str(e), 502 if settings.AI_QUESTIONS else 409)
+    return JsonResponse({
+        "ok": True,
+        "n": len(saved),
+        "note": note,
+        "questions": [_ai_question_detail(i) for i in saved],
+    })
+
+
+@_writes_allowed
+@require_http_methods(["POST"])
 def question_review(request, code, key):
     classroom = _class_for(request, code)
-    item = Item.objects.filter(key=key, source=Item.BOOK, chapter__book__classroom=classroom).first()
+    item = Item.objects.filter(key=key, source=Item.BOOK).filter(
+        models.Q(classroom=classroom) | models.Q(chapter__book__classroom=classroom)
+    ).first()
     if not item:
         raise Http404
     action = body(request).get("action")
@@ -178,7 +241,7 @@ def class_tests(request, code):
     chapters = list(Chapter.objects.filter(pk__in=[_int(i) for i in ids], book__classroom=classroom).order_by("book_id", "number"))
     try:
         test = testing.create_test(classroom, str(d.get("title", "")), chapters, [str(t) for t in topics],
-                                   _int(d.get("count"), 10), bool(d.get("use_book")))
+                                   _int(d.get("count"), 10), bool(d.get("use_book")), bool(d.get("include_ai")))
     except testing.TestError as e:
         return err(str(e))
     return JsonResponse({"ok": True, "id": test.pk, "questions": len(test.blueprint)})
@@ -221,11 +284,16 @@ def teacher_all_tests(request):
     classrooms = list(teacher.classrooms.order_by("grade", "name"))
     classes_data = []
     for c in classrooms:
+        ai_approved_count = Item.objects.filter(source=Item.BOOK, approved=True).filter(
+            models.Q(classroom=c) | models.Q(chapter__book__classroom=c)
+        ).count()
         classes_data.append({
             "name": c.name,
             "code": c.code,
             "grade": c.grade,
             "is_demo": c.is_demo,
+            "ai_approved_count": ai_approved_count,
+            "chapters": [{"id": ch.pk, "title": ch.title} for b in c.books.all() for ch in b.chapters.all()],
             "topics": [
                 {"key": t, "name": topic_name(t)}
                 for t in mathgen.TOPICS
@@ -247,9 +315,17 @@ def teacher_all_tests(request):
             "done": t.attempts.filter(submitted__isnull=False).values("learner").distinct().count(),
             "learners": t.classroom.learners.count(),
         })
+
+    unapproved_qs = Item.objects.filter(source=Item.BOOK, approved=False).filter(
+        models.Q(classroom__teacher=teacher) | models.Q(chapter__book__classroom__teacher=teacher)
+    ).distinct().order_by("-id")
+    unapproved_data = [_ai_question_detail(it) for it in unapproved_qs]
+
     return JsonResponse({
         "classes": classes_data,
         "tests": tests_data,
+        "unapproved": unapproved_data,
+        "ai_configured": bool(settings.GEMINI_API_KEY),
         "is_demo": _is_demo(teacher),
     })
 

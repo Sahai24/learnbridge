@@ -1,13 +1,24 @@
 """JSON API for the React front end (plus a catch-all that serves the built React app)."""
+import hmac
 import json
+import logging
 from pathlib import Path
+import threading
 
 from django.conf import settings
-from django.contrib.auth import authenticate, get_user_model, login, logout
+from django.contrib.auth import authenticate, get_user_model, login, logout, update_session_auth_hash
+from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth.tokens import default_token_generator
+from django.contrib.sessions.models import Session
 from django.core.exceptions import ValidationError
+from django.core.mail import send_mail
+from django.core.validators import validate_email
 from django.db.models import Avg, Count, Q
 from django.http import Http404, HttpResponse, JsonResponse
+from django.utils import timezone
+from django.utils.encoding import force_bytes, force_str
+from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods
 
@@ -17,11 +28,38 @@ from engine.curriculum import GRADES, SUBJECTS, subject_name, topic_name
 from engine.model import LearnerState
 from engine.ui import GLOSSARY, UI
 
-from . import services
+from . import ratelimit, services
 from .models import Classroom, Item, Learner, Override, TeacherFeedback
 
 DEMO_USER = "demo_teacher"
+DUMMY_PIN_HASH = make_password("0000")
 User = get_user_model()
+logger = logging.getLogger(__name__)
+
+
+def _send_email_async(subject, message, from_email, recipient_list):
+    """Send email in a background daemon thread to ensure consistent response timing.
+    Runs synchronously if settings.SYNC_AUTH_EMAILS is True (useful for tests).
+    Logs errors without including reset links or tokens.
+    """
+    def _do_send():
+        try:
+            send_mail(
+                subject,
+                message,
+                from_email,
+                recipient_list,
+                fail_silently=False,
+            )
+        except Exception as e:
+            logger.warning("Password reset email delivery failed: %s", type(e).__name__)
+
+    if getattr(settings, "SYNC_AUTH_EMAILS", False):
+        _do_send()
+        return None
+    t = threading.Thread(target=_do_send, daemon=True)
+    t.start()
+    return t
 
 
 def body(request):
@@ -114,21 +152,121 @@ def learner_start(request):
         return err("Please type your name.")
     classroom = None
     grade = _grade(d.get("grade"))
+    pin = str(d.get("pin", "")).strip()
+    pin_confirm = str(d.get("pin_confirm", "")).strip()
+
     if code:
+        ip = ratelimit.get_client_ip(request)
+        is_locked, retry_after = ratelimit.is_rate_limited("class_code", ip)
+        if is_locked:
+            return ratelimit.rate_limit_response(retry_after, "Too many wrong class code attempts. Please wait a few minutes.")
         classroom = Classroom.objects.filter(code=code).first()
         if not classroom:
+            ratelimit.record_failure("class_code", ip, max_failures=80, lock_duration_sec=900)
             return err("That class code was not found. Ask your teacher, or leave it empty.")
         grade = classroom.grade
+
+        if not (pin.isdigit() and 4 <= len(pin) <= 6):
+            return err("PIN must be 4 to 6 digits.")
+        if pin != pin_confirm:
+            return err("PINs do not match.")
+
+        if classroom.learners.filter(name__iexact=name).exists():
+            return err("That name is already taken in this class. If this is you, choose 'I have been here before'. Otherwise, add an initial.")
+
     if grade is None:
         return err("Choose your class.")
     learner = services.start_learner(name, grade, classroom)
+    if code:
+        learner.pin_hash = make_password(pin)
+        learner.save(update_fields=["pin_hash"])
+    request.session.cycle_key()
     request.session["learner_id"] = learner.pk
     return JsonResponse({"ok": True})
 
 
 @require_http_methods(["POST"])
+def learner_resume(request):
+    d = body(request)
+    code = str(d.get("code", "")).strip().upper()
+    name_raw = str(d.get("name", "")).strip()
+    name_lower = name_raw.lower()
+    pin = str(d.get("pin", "")).strip()
+
+    GENERIC_ERR = "Wrong class code, student name, or PIN."
+
+    if not code or not name_lower:
+        check_password(pin or "0000", DUMMY_PIN_HASH)
+        return err(GENERIC_ERR, 400)
+
+    ip = ratelimit.get_client_ip(request)
+
+    # 1. Per-IP rate limit: generous for classroom (40 attempts)
+    is_allowed_ip, retry_after_ip = ratelimit.reserve_attempt("pin_ip", ip, max_failures=40, lock_duration_sec=900)
+    if not is_allowed_ip:
+        return ratelimit.rate_limit_response(retry_after_ip, "Too many PIN attempts. Please wait a few minutes.")
+
+    # 2. Per (class code, lower-cased name) + IP: 5 attempts
+    name_key_ip = f"{code}:{name_lower}:{ip}"
+    acct_tag = f"pin:{code}:{name_lower}"
+    is_allowed_nip, retry_after_nip = ratelimit.reserve_attempt(
+        "pin_name_ip", name_key_ip, max_failures=5, lock_duration_sec=900, account=acct_tag
+    )
+    if not is_allowed_nip:
+        ratelimit.release_reservation("pin_ip", ip)
+        return ratelimit.rate_limit_response(
+            retry_after_nip,
+            "Too many wrong PIN attempts for this student. Please wait a few minutes or ask your teacher."
+        )
+
+    # 3. Per (class code, lower-cased name) across all IPs: 20 attempts
+    name_key = f"{code}:{name_lower}"
+    is_allowed_name, retry_after_name = ratelimit.reserve_attempt(
+        "pin_name", name_key, max_failures=20, lock_duration_sec=900, account=acct_tag
+    )
+    if not is_allowed_name:
+        ratelimit.release_reservation("pin_name_ip", name_key_ip)
+        ratelimit.release_reservation("pin_ip", ip)
+        return ratelimit.rate_limit_response(
+            retry_after_name,
+            "Too many wrong PIN attempts for this student. Please wait a few minutes or ask your teacher."
+        )
+
+    classroom = Classroom.objects.filter(code=code).first()
+    candidates = list(classroom.learners.filter(name__iexact=name_raw)) if classroom else []
+
+    matched = None
+    checked_any = False
+    for c in candidates:
+        if c.pin_hash:
+            checked_any = True
+            if check_password(pin, c.pin_hash):
+                matched = c
+                break
+
+    if not checked_any:
+        check_password(pin or "0000", DUMMY_PIN_HASH)
+
+    if not matched:
+        return err(GENERIC_ERR, 400)
+
+    # On success: release IP reservation, clear name failures and lockout
+    ratelimit.release_reservation("pin_ip", ip)
+    ratelimit.clear_failures("pin_name_ip", name_key_ip)
+    ratelimit.clear_failures("pin_name", name_key)
+    ratelimit.clear_account_lockout(acct_tag)
+    ratelimit.clear_account_lockout(f"learner:{matched.pk}")
+
+    request.session.cycle_key()
+    request.session["learner_id"] = matched.pk
+    return JsonResponse({"ok": True})
+
+
+@require_http_methods(["POST"])
 def learner_leave(request):
-    request.session.pop("learner_id", None)
+    if "learner_id" in request.session:
+        del request.session["learner_id"]
+    request.session.cycle_key()
     return JsonResponse({"ok": True})
 
 
@@ -245,14 +383,64 @@ def learner_summary_continue(request):
     return JsonResponse({"ok": True})
 
 
+def _invalidate_other_sessions(user, keep_session_key=None):
+    """End all active sessions for this user except keep_session_key."""
+    now = timezone.now()
+    for s in Session.objects.filter(expire_date__gte=now):
+        if keep_session_key and s.session_key == keep_session_key:
+            continue
+        try:
+            data = s.get_decoded()
+        except Exception:
+            continue
+        if str(data.get("_auth_user_id")) == str(user.pk):
+            s.delete()
+
+
 # ---------- teacher auth ----------
 
 @require_http_methods(["POST"])
 def auth_login(request):
     d = body(request)
-    user = authenticate(request, username=str(d.get("username", "")), password=str(d.get("password", "")))
-    if not user:
+    username = str(d.get("username", "")).strip()
+    password = str(d.get("password", ""))
+    remember_me = bool(d.get("remember_me"))
+    ip = ratelimit.get_client_ip(request)
+
+    # Rate limit reservation on account+ip and overall ip
+    allowed, retry_after = ratelimit.reserve_attempt(
+        "login_user_ip",
+        f"{username.lower()}:{ip}",
+        max_failures=5,
+        lock_duration_sec=900,
+        account=username.lower(),
+    )
+    if not allowed:
+        return ratelimit.rate_limit_response(retry_after)
+
+    allowed, retry_after = ratelimit.reserve_attempt(
+        "login_ip",
+        ip,
+        max_failures=20,
+        lock_duration_sec=900,
+    )
+    if not allowed:
+        return ratelimit.rate_limit_response(retry_after)
+
+    user = authenticate(request, username=username, password=password)
+    if not user or not user.is_active:
         return err("Wrong username or password.", 401)
+
+    # Success: clear failure count on account:ip and release reserved attempt on ip
+    ratelimit.clear_failures("login_user_ip", f"{username.lower()}:{ip}")
+    ratelimit.release_reservation("login_ip", ip)
+
+    # Session duration: 14 days if remember_me, 8 hours otherwise
+    if remember_me:
+        request.session.set_expiry(1209600)  # 14 days
+    else:
+        request.session.set_expiry(28800)    # 8 hours
+
     login(request, user)
     return JsonResponse({"ok": True})
 
@@ -268,17 +456,222 @@ def auth_register(request):
     if not settings.TEACHER_CODE:
         return err("Teacher sign-up is switched off on this server.", 403)
     d = body(request)
-    if str(d.get("code", "")) != settings.TEACHER_CODE:
+    ip = ratelimit.get_client_ip(request)
+
+    # Rate limit teacher code attempts
+    is_locked, retry_after = ratelimit.is_rate_limited("teacher_code", ip)
+    if is_locked:
+        return ratelimit.rate_limit_response(retry_after)
+
+    code = str(d.get("code", "")).strip()
+    if not hmac.compare_digest(code.encode("utf-8"), settings.TEACHER_CODE.encode("utf-8")):
+        ratelimit.record_failure("teacher_code", ip, max_failures=5, lock_duration_sec=900)
         return err("Wrong teacher code.", 403)
-    username, password = str(d.get("username", "")).strip(), str(d.get("password", ""))
-    if not username or username in (DEMO_USER, "dev_teacher", "dev_admin") or User.objects.filter(username=username).exists():
+
+    username = str(d.get("username", "")).strip()
+    email = str(d.get("email", "")).strip()
+    password = str(d.get("password", ""))
+
+    if not username or username in (DEMO_USER, "dev_teacher", "dev_admin") or User.objects.filter(username__iexact=username).exists():
         return err("That username is not available.")
+
+    # Email required and validated at self sign-up, unique case-insensitively
+    if not email:
+        return err("Email is required.")
     try:
-        validate_password(password)
+        validate_email(email)
+    except ValidationError:
+        return err("Enter a valid email address.")
+    if User.objects.filter(email__iexact=email).exists():
+        return err("A user with that email already exists.")
+
+    try:
+        validate_password(password, user=User(username=username, email=email))
     except ValidationError as e:
         return err(" ".join(e.messages))
-    login(request, User.objects.create_user(username=username, password=password))
+
+    user = User.objects.create_user(username=username, email=email, password=password)
+    request.session.set_expiry(28800)
+    login(request, user)
     return JsonResponse({"ok": True})
+
+
+@require_http_methods(["POST"])
+def auth_forgot(request):
+    d = body(request)
+    login_val = str(d.get("login", "")).strip()
+    ip = ratelimit.get_client_ip(request)
+
+    is_locked, retry_after = ratelimit.is_rate_limited("forgot", ip)
+    if is_locked:
+        return ratelimit.rate_limit_response(retry_after)
+
+    ratelimit.record_failure("forgot", ip, max_failures=5, lock_duration_sec=900)
+
+    user = None
+    if login_val:
+        user = User.objects.filter(is_active=True).filter(
+            Q(username__iexact=login_val) | Q(email__iexact=login_val)
+        ).first()
+
+    # Never to demo or dev accounts; only active accounts with an email and usable password
+    is_eligible = (
+        user is not None
+        and user.is_active
+        and bool(user.email)
+        and user.has_usable_password()
+        and user.username not in (DEMO_USER, "dev_teacher", "dev_admin")
+    )
+
+    if is_eligible:
+        uid = urlsafe_base64_encode(force_bytes(user.pk))
+        token = default_token_generator.make_token(user)
+        reset_link = f"{settings.SITE_URL}/teacher/reset#{uid}.{token}"
+
+        if getattr(settings, "EMAIL_HOST", "") or settings.DEBUG:
+            subject = "LearnBridge Password Reset"
+            message = (
+                f"Hello {user.username},\n\n"
+                f"We received a request to reset your LearnBridge password.\n\n"
+                f"Click the link below (or copy and paste it into your browser) to choose a new password:\n"
+                f"{reset_link}\n\n"
+                f"This link expires in 1 hour and can only be used once.\n\n"
+                f"If you did not make this request, you can safely ignore this email.\n"
+            )
+            _send_email_async(
+                subject,
+                message,
+                settings.DEFAULT_FROM_EMAIL,
+                [user.email],
+            )
+    else:
+        # Dummy token computation for consistent timing
+        default_token_generator.make_token(User(password="dummy-timing-hash"))
+
+    email_configured = bool(getattr(settings, "EMAIL_HOST", "") or settings.DEBUG)
+    return JsonResponse({
+        "ok": True,
+        "email_configured": email_configured,
+    })
+
+
+@require_http_methods(["POST"])
+def auth_reset(request):
+    d = body(request)
+    uidb64 = str(d.get("uid", "")).strip()
+    token = str(d.get("token", "")).strip()
+    password = str(d.get("password", ""))
+    ip = ratelimit.get_client_ip(request)
+
+    is_locked, retry_after = ratelimit.is_rate_limited("reset", ip)
+    if is_locked:
+        return ratelimit.rate_limit_response(retry_after)
+
+    if not uidb64 or not token:
+        ratelimit.record_failure("reset", ip, max_failures=5, lock_duration_sec=900)
+        return err("This reset link is invalid or has expired.", 400)
+
+    try:
+        uid = force_str(urlsafe_base64_decode(uidb64))
+        user = User.objects.filter(pk=uid, is_active=True).first()
+    except (TypeError, ValueError, OverflowError):
+        user = None
+
+    if not user or not default_token_generator.check_token(user, token):
+        ratelimit.record_failure("reset", ip, max_failures=5, lock_duration_sec=900)
+        return err("This reset link is invalid or has expired.", 400)
+
+    try:
+        validate_password(password, user=user)
+    except ValidationError as e:
+        return err(" ".join(e.messages))
+
+    user.set_password(password)
+    user.save()
+
+    # Invalidate all other sessions for this user
+    _invalidate_other_sessions(user)
+
+    # A successful reset clears that account's lock
+    ratelimit.clear_account_lockout(user.username)
+
+    return JsonResponse({"ok": True})
+
+
+@teacher_required
+@require_http_methods(["GET", "POST"])
+def auth_account(request):
+    is_demo_or_dev = request.user.username in (DEMO_USER, "dev_teacher", "dev_admin")
+
+    if request.method == "GET":
+        return JsonResponse({
+            "username": request.user.username,
+            "email": request.user.email or "",
+            "is_admin": request.user.is_superuser,
+            "is_demo": is_demo_or_dev,
+            "read_only": is_demo_or_dev,
+        })
+
+    if is_demo_or_dev:
+        return err("Demo and development accounts cannot be modified.", 403)
+
+    d = body(request)
+    current_password = str(d.get("current_password", ""))
+    new_email = d.get("email")
+    new_password = d.get("password")
+    ip = ratelimit.get_client_ip(request)
+
+    is_locked, retry_after = ratelimit.is_rate_limited(
+        "change_password", f"{request.user.username.lower()}:{ip}"
+    )
+    if is_locked:
+        return ratelimit.rate_limit_response(retry_after)
+
+    if not request.user.check_password(current_password):
+        ratelimit.record_failure(
+            "change_password",
+            f"{request.user.username.lower()}:{ip}",
+            max_failures=5,
+            lock_duration_sec=900,
+            account=request.user.username.lower(),
+        )
+        return err("Current password is incorrect.", 400)
+
+    ratelimit.clear_failures("change_password", f"{request.user.username.lower()}:{ip}")
+
+    # Email update
+    if new_email is not None:
+        new_email = str(new_email).strip()
+        if new_email != request.user.email:
+            if new_email:
+                try:
+                    validate_email(new_email)
+                except ValidationError:
+                    return err("Enter a valid email address.")
+                if User.objects.filter(email__iexact=new_email).exclude(pk=request.user.pk).exists():
+                    return err("A user with that email already exists.")
+            request.user.email = new_email
+
+    # Password update
+    if new_password:
+        new_password = str(new_password)
+        try:
+            validate_password(new_password, user=request.user)
+        except ValidationError as e:
+            return err(" ".join(e.messages))
+        request.user.set_password(new_password)
+
+    request.user.save()
+
+    # Keep this session signed in, invalidate others
+    update_session_auth_hash(request, request.user)
+    _invalidate_other_sessions(request.user, keep_session_key=request.session.session_key)
+
+    return JsonResponse({
+        "ok": True,
+        "username": request.user.username,
+        "email": request.user.email or "",
+    })
 
 
 @require_http_methods(["GET"])
@@ -441,6 +834,21 @@ def _is_demo(user):
     return user.username == DEMO_USER
 
 
+def health_check(request):
+    """Health check endpoint for Docker, Render, and monitoring.
+    Requires no auth or cookies, verifies database connectivity,
+    and returns 200 'OK' or 503 'Service Unavailable' with no leaked internal details.
+    """
+    from django.db import connection
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+            cursor.fetchone()
+        return HttpResponse("OK", content_type="text/plain; charset=utf-8", status=200)
+    except Exception:
+        return HttpResponse("Service Unavailable", content_type="text/plain; charset=utf-8", status=503)
+
+
 @teacher_required
 @require_http_methods(["GET", "POST"])
 def teacher_classes(request):
@@ -541,11 +949,67 @@ def teacher_learner(request, code, pk):
     return JsonResponse({
         "class": {"name": classroom.name, "code": classroom.code, "grade": classroom.grade},
         "learner": {"id": learner.pk, "name": learner.name, "grade": learner.grade,
-                    "answers": learner.responses.count(), "phase": t["phase"]},
+                    "answers": learner.responses.count(), "phase": t["phase"],
+                    "has_pin": bool(learner.pin_hash)},
         "subject": subject, "subjects": _subjects_meta(learner.grade),
         "rows": services.label_rows(learner, subject), "langs": lang_rows, "history": history,
         "strong": C.LANG_NAMES_EN[st.strong_lang(langs)],
         "kinds": [{"value": "auto", "name": "Automatic"}] + [{"value": k, "name": n} for k, n in Override.KINDS]})
+
+
+@teacher_required
+def teacher_learner_export(request, code, pk):
+    classroom = _class_for(request, code)
+    learner = Learner.objects.filter(pk=pk, classroom=classroom).first()
+    if not learner:
+        raise Http404
+    from .dashboards import serialize_learner_export
+    data = serialize_learner_export(learner)
+    safe_name = "".join(c for c in learner.name if c.isalnum() or c in ("-", "_")).strip() or "student"
+    resp = JsonResponse(data, json_dumps_params={"indent": 2, "ensure_ascii": False})
+    resp["Content-Disposition"] = f'attachment; filename="learner_{learner.pk}_{safe_name}.json"'
+    return resp
+
+
+@require_http_methods(["POST"])
+@teacher_required
+def teacher_learner_delete(request, code, pk):
+    classroom = _class_for(request, code)
+    learner = Learner.objects.filter(pk=pk, classroom=classroom).first()
+    if not learner:
+        raise Http404
+    if _is_demo(request.user):
+        return err("Demo account cannot delete students.", 403)
+    d = body(request)
+    confirm_name = str(d.get("confirm_name", "")).strip()
+    if confirm_name.lower() != learner.name.strip().lower():
+        return err(f"Type the student's name ({learner.name}) to confirm deletion.", 400)
+    learner.delete()
+    return JsonResponse({"ok": True})
+
+
+@require_http_methods(["POST"])
+@teacher_required
+def teacher_learner_pin(request, code, pk):
+    classroom = _class_for(request, code)
+    learner = Learner.objects.filter(pk=pk, classroom=classroom).first()
+    if not learner:
+        raise Http404
+    if _is_demo(request.user):
+        return err("Demo account cannot change student PINs.", 403)
+    d = body(request)
+    pin = str(d.get("pin", "")).strip()
+    if not (pin.isdigit() and 4 <= len(pin) <= 6):
+        return err("PIN must be 4 to 6 digits.")
+    learner.pin_hash = make_password(pin)
+    learner.save(update_fields=["pin_hash"])
+    c_code = classroom.code.upper()
+    l_name = learner.name.strip().lower()
+    ratelimit.clear_account_lockout(f"pin:{c_code}:{l_name}")
+    ratelimit.clear_failures("pin_name", f"{c_code}:{l_name}")
+    ratelimit.clear_account_lockout(f"learner:{learner.pk}")
+    ratelimit.clear_failures("pin_learner", str(learner.pk))
+    return JsonResponse({"ok": True})
 
 
 # ---------- feedback and research ----------
@@ -574,6 +1038,18 @@ def research(request):
 
 
 # ---------- the React app ----------
+
+def manifest(request):
+    """Serve manifest.webmanifest with application/manifest+json MIME type."""
+    p = Path(settings.BASE_DIR) / "frontend" / "dist" / "manifest.webmanifest"
+    if not p.exists():
+        p = Path(settings.BASE_DIR) / "frontend" / "public" / "manifest.webmanifest"
+    if p.exists():
+        resp = HttpResponse(p.read_bytes(), content_type="application/manifest+json")
+        resp.headers["Cache-Control"] = "public, max-age=3600"
+        return resp
+    raise Http404
+
 
 def spa(request, path=""):
     index = Path(settings.BASE_DIR) / "frontend" / "dist" / "index.html"

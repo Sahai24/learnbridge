@@ -4,6 +4,12 @@ import { api } from "../api.js";
 import { ErrorNote, Loading, useFetch } from "../components/bits.jsx";
 
 const QUESTION_COUNTS = [5, 10, 15, 20];
+const AI_COUNTS = [3, 5, 10];
+const DIFFICULTIES = [
+  { key: "easy", name: "Easy" },
+  { key: "medium", name: "Medium" },
+  { key: "hard", name: "Hard" },
+];
 
 export default function TeacherTests() {
   const navigate = useNavigate();
@@ -14,8 +20,21 @@ export default function TeacherTests() {
   const [count, setCount] = useState(10);
   const [title, setTitle] = useState("");
   const [titleTouched, setTitleTouched] = useState(false);
+  const [includeAi, setIncludeAi] = useState(false);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState(null);
+
+  // AI generation state
+  const [aiClassCode, setAiClassCode] = useState("");
+  const [aiChapterId, setAiChapterId] = useState("");
+  const [aiTopics, setAiTopics] = useState([]);
+  const [aiCount, setAiCount] = useState(5);
+  const [aiDifficulty, setAiDifficulty] = useState("medium");
+  const [aiLangs, setAiLangs] = useState({ en: true, hi: true, kn: true });
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState(null);
+  const [aiNote, setAiNote] = useState(null);
+  const [reviewActionBusy, setReviewActionBusy] = useState({});
 
   useEffect(() => {
     document.title = "Tests · LearnBridge";
@@ -23,17 +42,24 @@ export default function TeacherTests() {
 
   const classes = data?.classes || [];
   const tests = data?.tests || [];
+  const unapproved = data?.unapproved || [];
   const isDemo = data?.is_demo;
+  const aiConfigured = data?.ai_configured;
 
   // Preselect class when classes load
   useEffect(() => {
-    if (classes.length > 0 && !classCode) {
-      setClassCode(classes[0].code);
+    if (classes.length > 0) {
+      if (!classCode) setClassCode(classes[0].code);
+      if (!aiClassCode) setAiClassCode(classes[0].code);
     }
-  }, [classes, classCode]);
+  }, [classes, classCode, aiClassCode]);
 
   const currentClass = classes.find((c) => c.code === classCode) || classes[0];
   const classTopics = currentClass?.topics || [];
+
+  const currentAiClass = classes.find((c) => c.code === aiClassCode) || classes[0];
+  const aiClassTopics = currentAiClass?.topics || [];
+  const aiClassChapters = currentAiClass?.chapters || [];
 
   // Reset topics and prefilled title when class changes
   const handleClassChange = (newCode) => {
@@ -41,6 +67,14 @@ export default function TeacherTests() {
     setSelectedTopics([]);
     setTitle("");
     setTitleTouched(false);
+  };
+
+  const handleAiClassChange = (newCode) => {
+    setAiClassCode(newCode);
+    setAiChapterId("");
+    setAiTopics([]);
+    setAiNote(null);
+    setAiError(null);
   };
 
   // Toggle single topic
@@ -61,6 +95,12 @@ export default function TeacherTests() {
         setTitle(next.length > 3 ? `${nameStr} +${next.length - 3} more` : nameStr);
       }
     }
+  };
+
+  const toggleAiTopic = (key) => {
+    setAiTopics((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    );
   };
 
   // Select all or deselect all
@@ -92,16 +132,55 @@ export default function TeacherTests() {
         topics: selectedTopics,
         count,
         chapters: [],
+        include_ai: includeAi,
       });
       setSelectedTopics([]);
       setTitle("");
       setTitleTouched(false);
+      setIncludeAi(false);
       await reload();
       navigate(`/teacher/class/${classCode}/test/${res.id}`);
     } catch (err) {
       setFormError(err.message || "Failed to create test.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleAiGenerate(e) {
+    e.preventDefault();
+    if (!aiClassCode) return;
+    setAiBusy(true);
+    setAiError(null);
+    setAiNote(null);
+    try {
+      const chosenLangs = Object.keys(aiLangs).filter((l) => aiLangs[l]);
+      const res = await api.post(`/api/teacher/classes/${aiClassCode}/ai/generate/`, {
+        topics: aiTopics,
+        chapter: aiChapterId || null,
+        count: aiCount,
+        difficulty: aiDifficulty,
+        langs: chosenLangs,
+      });
+      setAiNote(res.note || `Generated ${res.n} question(s).`);
+      await reload();
+    } catch (err) {
+      setAiError(err.message || "Failed to generate AI questions.");
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
+  async function handleReviewAction(item, action) {
+    const code = item.class_code || classCode;
+    setReviewActionBusy((prev) => ({ ...prev, [item.key]: true }));
+    try {
+      await api.post(`/api/teacher/classes/${code}/questions/${item.key}/`, { action });
+      await reload();
+    } catch (err) {
+      alert(err.message || "Action failed.");
+    } finally {
+      setReviewActionBusy((prev) => ({ ...prev, [item.key]: false }));
     }
   }
 
@@ -222,6 +301,19 @@ export default function TeacherTests() {
                   />
                 </div>
 
+                {currentClass?.ai_approved_count > 0 && (
+                  <div className="field-row">
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={includeAi}
+                        onChange={(e) => setIncludeAi(e.target.checked)}
+                      />
+                      Include approved AI questions ({currentClass.ai_approved_count} available for this class)
+                    </label>
+                  </div>
+                )}
+
                 {formError && <p className="error" role="alert">{formError}</p>}
 
                 <div className="action-row" style={{ marginTop: "14px" }}>
@@ -234,6 +326,265 @@ export default function TeacherTests() {
                   </button>
                 </div>
               </form>
+            )}
+          </section>
+
+          {/* Write questions with AI section */}
+          <section className="band" id="ai-write" style={{ marginTop: "24px" }}>
+            <h2>Write questions with AI</h2>
+            <p className="muted">
+              Generate new questions grounded in your textbook or syllabus topics with Gemini. Questions are checked and saved unapproved for your review.
+            </p>
+
+            {!aiConfigured ? (
+              <div className="notice" style={{ marginTop: "12px" }}>
+                <b>AI question generation is off</b>
+                <p style={{ margin: "6px 0 0" }}>
+                  To enable AI question generation, obtain a Google Gemini API key and set <code>GEMINI_API_KEY=your_key</code> in your <code>.env</code> file (or environment variables) and restart the server.
+                </p>
+              </div>
+            ) : isDemo ? (
+              <p className="notice" style={{ marginTop: "12px" }}>
+                Writing questions with AI is disabled on the demo account because it is read-only.
+              </p>
+            ) : (
+              <form onSubmit={handleAiGenerate} className="selfstudy" style={{ marginTop: "16px" }}>
+                {classes.length > 1 && (
+                  <div className="field-row">
+                    <label className="field-label" htmlFor="ai-class">Class</label>
+                    <select
+                      id="ai-class"
+                      value={aiClassCode}
+                      onChange={(e) => handleAiClassChange(e.target.value)}
+                    >
+                      {classes.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.name} (Class {c.grade})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {aiClassChapters.length > 0 && (
+                  <div className="field-row">
+                    <label className="field-label" htmlFor="ai-chapter">Textbook chapter (optional)</label>
+                    <select
+                      id="ai-chapter"
+                      value={aiChapterId}
+                      onChange={(e) => setAiChapterId(e.target.value)}
+                    >
+                      <option value="">No specific chapter (use curriculum topics &amp; passages)</option>
+                      {aiClassChapters.map((ch) => (
+                        <option key={ch.id} value={ch.id}>
+                          {ch.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="field-row">
+                  <span className="field-label" id="ai-topics-label">Topics to cover (optional)</span>
+                  <div className="choices" role="group" aria-labelledby="ai-topics-label">
+                    {aiClassTopics.map((t) => {
+                      const on = aiTopics.includes(t.key);
+                      return (
+                        <button
+                          key={t.key}
+                          type="button"
+                          className={on ? "on" : ""}
+                          aria-pressed={on}
+                          onClick={() => toggleAiTopic(t.key)}
+                        >
+                          {t.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="field-row">
+                  <span className="field-label" id="ai-diff-label">Difficulty</span>
+                  <div className="choices" role="group" aria-labelledby="ai-diff-label">
+                    {DIFFICULTIES.map((d) => (
+                      <button
+                        key={d.key}
+                        type="button"
+                        className={aiDifficulty === d.key ? "on" : ""}
+                        aria-pressed={aiDifficulty === d.key}
+                        onClick={() => setAiDifficulty(d.key)}
+                      >
+                        {d.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="field-row">
+                  <span className="field-label" id="ai-count-label">Question count</span>
+                  <div className="choices" role="group" aria-labelledby="ai-count-label">
+                    {AI_COUNTS.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        className={aiCount === c ? "on" : ""}
+                        aria-pressed={aiCount === c}
+                        onClick={() => setAiCount(c)}
+                      >
+                        {c}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="field-row">
+                  <span className="field-label">Languages</span>
+                  <div style={{ display: "flex", gap: "16px", flexWrap: "wrap", alignItems: "center" }}>
+                    <label className="check">
+                      <input type="checkbox" checked disabled />
+                      English (always)
+                    </label>
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={aiLangs.hi}
+                        onChange={(e) => setAiLangs((prev) => ({ ...prev, hi: e.target.checked }))}
+                      />
+                      Hindi (Devanagari)
+                    </label>
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={aiLangs.kn}
+                        onChange={(e) => setAiLangs((prev) => ({ ...prev, kn: e.target.checked }))}
+                      />
+                      Kannada
+                    </label>
+                  </div>
+                </div>
+
+                {aiError && <p className="error" role="alert">{aiError}</p>}
+                {aiNote && <p className="notice" role="status">{aiNote}</p>}
+
+                <div className="action-row" style={{ marginTop: "14px" }}>
+                  <button type="submit" className="btn" disabled={aiBusy}>
+                    {aiBusy ? "Writing questions..." : "Write questions with AI"}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Review list of unapproved questions */}
+            {unapproved.length > 0 && (
+              <div style={{ marginTop: "24px" }}>
+                <h3>Questions waiting for review ({unapproved.length})</h3>
+                <p className="muted small">
+                  Read and check each question before approving it for your students.
+                </p>
+                <div style={{ display: "flex", flexDirection: "column", gap: "16px", marginTop: "12px" }}>
+                  {unapproved.map((item) => {
+                    const isBusy = reviewActionBusy[item.key];
+                    const langsPresent = Object.keys(item.text || {});
+                    return (
+                      <div
+                        key={item.key}
+                        style={{
+                          border: "1px solid var(--border, #ccc)",
+                          borderRadius: "8px",
+                          padding: "16px",
+                          background: "var(--card-bg, #fff)",
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "8px" }}>
+                          <div>
+                            <span className="badge small">{item.topic}</span>
+                            {item.chapter_title && <span className="muted small" style={{ marginLeft: "8px" }}>Chapter: {item.chapter_title}</span>}
+                            {item.class_name && <span className="muted small" style={{ marginLeft: "8px" }}>({item.class_name})</span>}
+                          </div>
+                          <div style={{ display: "flex", gap: "8px" }}>
+                            <button
+                              type="button"
+                              className="btn small"
+                              disabled={isBusy}
+                              onClick={() => handleReviewAction(item, "approve")}
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              className="btn quiet small"
+                              disabled={isBusy}
+                              onClick={() => handleReviewAction(item, "delete")}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Languages side by side */}
+                        <div
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns: `repeat(${Math.max(1, langsPresent.length)}, 1fr)`,
+                            gap: "12px",
+                            marginTop: "12px",
+                          }}
+                        >
+                          {langsPresent.map((lang) => {
+                            const label = lang === "en" ? "English" : lang === "hi" ? "Hindi" : "Kannada";
+                            const qText = item.text[lang];
+                            const opts = item.options[lang] || [];
+                            return (
+                              <div
+                                key={lang}
+                                style={{
+                                  background: "var(--box-bg, #f8f9fa)",
+                                  padding: "10px",
+                                  borderRadius: "6px",
+                                }}
+                              >
+                                <b>{label}</b>
+                                <p style={{ margin: "6px 0 10px" }}>{qText}</p>
+                                <ol style={{ margin: 0, paddingLeft: "20px" }}>
+                                  {opts.map((opt, oIdx) => (
+                                    <li
+                                      key={oIdx}
+                                      style={{
+                                        fontWeight: oIdx === item.answer ? "bold" : "normal",
+                                        color: oIdx === item.answer ? "var(--green-7, #2b8a3e)" : "inherit",
+                                      }}
+                                    >
+                                      {opt} {oIdx === item.answer && "✓ (Correct)"}
+                                    </li>
+                                  ))}
+                                </ol>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {item.explanation && (
+                          <p className="muted small" style={{ marginTop: "10px", marginBottom: "4px" }}>
+                            <b>Explanation:</b> {item.explanation}
+                          </p>
+                        )}
+
+                        {item.passage_text && item.passage_text.length > 0 && (
+                          <div style={{ marginTop: "8px", background: "var(--sand, #fff9db)", padding: "8px 12px", borderRadius: "4px" }}>
+                            <b className="small">Source textbook passage{item.passage_text.length > 1 ? "s" : ""}:</b>
+                            {item.passage_text.map((p, pIdx) => (
+                              <p key={pIdx} className="muted small" style={{ margin: "4px 0 0", fontStyle: "italic", whiteSpace: "pre-wrap" }}>
+                                {p}
+                              </p>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             )}
           </section>
 
