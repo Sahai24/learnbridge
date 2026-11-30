@@ -320,13 +320,13 @@ def admin_overview(request):
             "classes": Classroom.objects.count(), "learners": Learner.objects.count(), "answers": resp.count(),
             "no_class": Learner.objects.filter(classroom__isnull=True).count(),
             "active_week": Learner.objects.filter(responses__created__gte=week_ago).distinct().count(),
-            "items": Item.objects.count()},
+            "items": Item.objects.exclude(source=Item.GENERATED).count()},
         "daily": _day_counts(resp, 21), "languages": lang_rows, "subjects": subject_rows, "grades": grade_rows,
         "labels": [{"label": k, "text": LABEL_TEXT[k], "n": labels.get(k, 0)}
                    for k in ("secure", "language", "skill", "both", "unknown")],
         "feedback": {"n": fb["n"], "rating": round(fb["rating"], 2) if fb["rating"] else None,
                      "would_change": TeacherFeedback.objects.filter(would_change=True).count()},
-        "settings": {"demo_mode": settings.DEMO_MODE, "teacher_signup": bool(settings.TEACHER_CODE),
+        "settings": {"dev_login": settings.DEV_LOGIN, "teacher_signup": bool(settings.TEACHER_CODE),
                      "database": settings.DATABASES["default"]["ENGINE"].rsplit(".", 1)[-1],
                      "debug": settings.DEBUG},
     })
@@ -359,13 +359,24 @@ def admin_user_toggle(request, pk):
 
 @admin_required
 def admin_items(request):
+    """Bank and book questions one by one. Generated questions are used once, so they are grouped by wording."""
+    def group(key, source, topic, meta):
+        return f"generated: {topic} / {meta.get('template')}" if source == Item.GENERATED else key
+
     stats = defaultdict(lambda: defaultdict(lambda: [0, 0]))
-    for key, lang, ok in Response.objects.values_list("item__key", "lang", "correct"):
-        stats[key][lang][0] += 1
-        stats[key][lang][1] += 1 if ok else 0
-    rows = []
-    for it in Item.objects.all():
-        by = stats.get(it.key, {})
+    for key, source, topic, meta, lang, ok in Response.objects.values_list(
+            "item__key", "item__source", "item__topic", "item__meta", "lang", "correct"):
+        cell = stats[group(key, source, topic, meta)][lang]
+        cell[0] += 1
+        cell[1] += 1 if ok else 0
+    rows, done = [], set()
+    answered = Item.objects.filter(source=Item.GENERATED, response__isnull=False).distinct()
+    for it in [*Item.objects.exclude(source=Item.GENERATED), *answered]:
+        key = group(it.key, it.source, it.topic, it.meta)
+        if key in done:
+            continue
+        done.add(key)
+        by = stats.get(key, {})
         n = sum(v[0] for v in by.values())
         langs = {l: ({"n": by[l][0], "acc": _pct(by[l][1], by[l][0])} if l in by else {"n": 0, "acc": None})
                  for l in C.LANGS}
@@ -375,11 +386,12 @@ def admin_items(request):
                 x, y = langs[a], langs[b]
                 if a != b and x["n"] >= 8 and y["n"] >= 8 and x["acc"] - y["acc"] >= 20:
                     flag = f"{C.LANG_NAMES_EN[b]} is {x['acc'] - y['acc']} points below {C.LANG_NAMES_EN[a]}: check the wording"
-        rows.append({"key": it.key, "subject": it.subject, "subject_name": subject_name(it.subject),
-                     "topic": topic_name(it.topic), "grades": f"{it.grade_min}-{it.grade_max}",
-                     "difficulty": round(it.difficulty, 2), "answers": n,
+        generated = it.source == Item.GENERATED
+        rows.append({"key": key, "subject": it.subject, "subject_name": subject_name(it.subject),
+                     "topic": topic_name(it.topic), "grades": "any" if generated else f"{it.grade_min}-{it.grade_max}",
+                     "difficulty": None if generated else round(it.difficulty, 2), "answers": n,
                      "accuracy": _pct(sum(v[1] for v in by.values()), n), "langs": langs, "flag": flag,
-                     "text": it.text_en or it.text_hi or it.text_kn})
+                     "text": ("Example: " if generated else "") + (it.text_en or it.text_hi or it.text_kn)})
     return JsonResponse({"items": rows, "subjects": _subjects_meta()})
 
 

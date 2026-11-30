@@ -1,0 +1,101 @@
+"""What a wrong answer suggests, and what to do about it. Plain rules, so a teacher can read and check them."""
+
+# mistake code -> (what the student seems to be doing, how to fix it)
+MISTAKES = {
+    "face_value": ("Gives the digit itself instead of its value in that position.",
+                   "Use a place-value chart: write each digit under ones, tens, hundreds and say its value aloud (the 4 in 4,215 is 4,000)."),
+    "wrong_place": ("Mixes up the places (ones, tens, hundreds, thousands).",
+                    "Build numbers with bundles or place-value cards, then name the place of each digit from right to left."),
+    "digit_order": ("Puts the digits in the wrong order when building a number.",
+                    "Write the expanded form as a column, then fill a place-value chart one line at a time."),
+    "carry": ("Loses or adds an extra carry when regrouping.",
+              "Write the carried digit above the next column every time. Practise with sums that carry once, then twice."),
+    "borrow": ("Borrows (regroups) incorrectly, for example takes the smaller digit from the larger one.",
+               "Show regrouping with tens bundles: break one ten into ten ones before subtracting. Check each answer by adding back."),
+    "added_instead": ("Adds when the question needs a different operation.",
+                      "Before calculating, ask the student to say what is happening in the question (joining, taking away, equal groups, sharing)."),
+    "subtracted_instead": ("Subtracts when the question needs a different operation.",
+                           "Act out or draw the story first, then choose the operation and say why."),
+    "times_table": ("Slips on multiplication facts.",
+                    "Five minutes of times-table practice a day, concentrating on 6, 7, 8 and 9. Use skip counting to check."),
+    "divisor_as_answer": ("Gives the number being divided by instead of the share.",
+                          "Share real objects into groups and ask: how many groups, and how many in each?"),
+    "extra_zero": ("Adds or drops a zero in the answer.",
+                   "Estimate the size of the answer first, then check the result by multiplying back."),
+    "one_part": ("Finds one part of the fraction and stops (ignores the top number).",
+                 "Teach two steps: divide by the bottom number, then multiply by the top number. Draw the parts."),
+    "other_part": ("Gives the other part (what is left, or the rest) instead of the part asked for.",
+                   "Underline exactly what the question asks for before starting, and label both parts in a drawing."),
+    "subtracted_top": ("Treats the fraction as a number to subtract from the total.",
+                       "Show with objects that 2/5 of 20 means 20 split into 5 equal groups, then take 2 groups."),
+    "no_divide": ("Skips the division step.",
+                  "Write every step on its own line and tick each one; check the answer by putting it back into the question."),
+    "forgot_step": ("Stops after the first step of a two-step question.",
+                    "Ask 'Is this what the question asked for?' after each step. Practise writing the steps before calculating."),
+    "copied_number": ("Picks a number straight from the question.",
+                      "Ask the student to retell the question and say what is unknown before choosing."),
+    "conversion": ("Uses the wrong conversion between units.",
+                   "Make a unit card (1 m = 100 cm, 1 km = 1000 m, 1 kg = 1000 g) and measure real things."),
+    "no_conversion": ("Adds different units together without converting first.",
+                      "Convert everything to the smaller unit first, writing the unit after every number."),
+    "time_as_hundred": ("Treats an hour as 100 minutes.",
+                        "Use a clock face to count 60 minutes in an hour, then convert a few times each day."),
+    "counting": ("Miscounts hours on the clock, often off by one.",
+                 "Move the hand on a model clock one hour at a time, starting the count after the start time."),
+    "half_perimeter": ("Adds only some of the sides.",
+                       "Trace the whole boundary with a finger, ticking each side as it is added."),
+    "missed_side": ("Leaves out one side of the shape.",
+                    "Label all four sides in a drawing before adding them."),
+    "area_for_perimeter": ("Finds the area when the perimeter is asked.",
+                           "Contrast the two with a string (around the shape) and square tiles (covering the shape)."),
+    "perimeter_for_area": ("Finds the perimeter when the area is asked.",
+                           "Cover a rectangle with unit squares and count rows times columns; compare with walking around it."),
+    "percent_as_amount": ("Treats the percent as a plain amount.",
+                          "Use a 100-square: per cent means out of every hundred. Find 10% first, then build up."),
+    "decimal_place": ("Divides by the wrong power of ten when finding a percentage.",
+                      "Always divide by 100; estimate first (10% is one tenth)."),
+    "same_operation": ("Applies the same operation instead of the inverse when solving an equation.",
+                       "Use the balance idea: undo + with −, undo × with ÷, doing the same to both sides."),
+    "calc": ("Makes calculation slips even when the method may be right.",
+             "Ask for working on paper and a quick estimate; check the answer with the opposite operation."),
+}
+
+# topic -> (what to re-teach, practice at home)
+TOPIC_PLANS = {
+    "maths.place": ("Place-value chart, expanded form and comparing numbers.",
+                    "Read numbers from bills or bus boards and say the value of each digit."),
+    "maths.add": ("Column addition with regrouping, then word problems.",
+                  "Add prices of two or three items while shopping."),
+    "maths.sub": ("Regrouping with bundles, then 'how many left' and 'how many more' problems.",
+                  "Work out change after buying something."),
+    "maths.mul": ("Equal groups and arrays, times tables, then multi-digit multiplication.",
+                  "Count objects arranged in rows; practise one table a day."),
+    "maths.div": ("Sharing and grouping, linking each division to a multiplication fact.",
+                  "Share food or coins equally among family members."),
+    "maths.frac": ("Equal parts with paper folding, then fraction of a quantity.",
+                   "Cut a roti or fruit into equal parts and name the fractions."),
+    "maths.money": ("Totals, change and unit price with play money.",
+                    "Let the student pay a small bill and count the change."),
+    "maths.measure": ("Units of length and mass, and converting between them.",
+                      "Measure objects at home with a ruler; read weights on food packets."),
+    "maths.time": ("Reading clocks, elapsed time and converting hours to minutes.",
+                   "Ask when an activity will end if it starts now."),
+    "maths.geometry": ("Perimeter as the boundary and area as squares covering a shape.",
+                       "Measure a table or a room and find both."),
+    "maths.percent": ("Per cent as parts of a hundred, finding 10% first, discounts.",
+                      "Work out discounts from shop advertisements."),
+    "maths.algebra": ("The balance model and inverse operations, one step then two steps.",
+                      "Play 'I think of a number' puzzles and solve them with equations."),
+    "maths.book": ("Re-read the chapter together and work through its solved examples.",
+                   "Try the exercises at the end of the chapter, explaining each step aloud."),
+}
+
+
+def mistake(code):
+    what, fix = MISTAKES.get(code, MISTAKES["calc"])
+    return {"code": code, "what": what, "fix": fix}
+
+
+def plan(topic):
+    teach, home = TOPIC_PLANS.get(topic, TOPIC_PLANS["maths.book"])
+    return {"teach": teach, "home": home}

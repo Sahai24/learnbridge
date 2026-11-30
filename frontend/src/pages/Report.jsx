@@ -1,20 +1,27 @@
+import { useEffect } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ErrorNote, GapTag, Loading, SubjectTabs, useFetch } from "../components/bits.jsx";
+import ClassHeader from "../components/ClassHeader.jsx";
 import { GapMap, SkillBars } from "../components/classparts.jsx";
 
 export default function Report() {
   const { code } = useParams();
   const [params, setParams] = useSearchParams();
   const subject = params.get("subject");
-  const { data, error, loading } = useFetch(`/api/teacher/classes/${code}/${subject ? `?subject=${subject}` : ""}`);
+  const { data, error, loading, reload } = useFetch(`/api/teacher/classes/${code}/${subject ? `?subject=${subject}` : ""}`);
   const today = new Date().toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
+
+  useEffect(() => {
+    document.title = data ? `Class report: ${data.class.name} · LearnBridge` : "Class report · LearnBridge";
+  }, [data]);
+
   return (
-    <main className="page report">
-      <p className="small no-print"><Link to={`/teacher/class/${code}`}>Back to class</Link></p>
+    <main id="main" className="page report">
       {loading && <Loading />}
-      {error && <ErrorNote error={error} />}
+      {error && <ErrorNote error={error} onRetry={reload} />}
       {data && (
         <>
+          <ClassHeader classInfo={data.class} currentPage="Class report" />
           <div className="head-row">
             <div>
               <h1>{data.class.name}: progress report</h1>

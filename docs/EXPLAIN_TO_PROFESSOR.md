@@ -6,9 +6,9 @@ A speaking guide, not a script. Aim for 10 to 12 minutes, then questions. Say th
 
 - Run `docker compose up --build` (your running containers still have the old version). Open http://127.0.0.1:8000.
 - Keep `docs/LOGIN_INFO.md` open on your phone or a second window. Do not show it on the projector.
-- Open three browser windows ahead of time: a student, the teacher dashboard (press **Open the demo class** on the home page), and the admin dashboard.
+- Open three browser windows ahead of time: a student, the teacher dashboard, and the admin dashboard.
 - Have a fallback: screenshots of each screen, in case the laptop or network fails.
-- Run `DEBUG=1 python manage.py test` once the night before. It should print 89 tests passing.
+- Run `DEBUG=1 python manage.py test` once the night before. It should print 113 tests passing.
 
 ## 1. The one-sentence pitch (say this first)
 
@@ -58,7 +58,7 @@ Follow this order. It tells a story: student, then teacher, then admin.
    - the **word help** box,
    - the end-of-check summary of what the system found.
 3. **Student dashboard.** Show progress per subject, the subject tabs, and **self-paced study** (choose class level, topic, language, easy/medium/hard).
-4. **Teacher.** Go to the demo class (DEMO07). Show the **gap map**: one row per child, one column per skill, colour and texture for the label. Open one learner to show the trend and the **override** (the teacher's judgement beats the system's). Open the **report** page and mention print or save as PDF.
+4. **Teacher.** Open dev login (`/dev` with Alt+Shift+D) and log in as Teacher. It opens the teacher dashboard with an empty "Dev class" (the simulated DEMO01 and DEMO07 classes are only seeded via `manage.py seed_demo` and have no web UI sign-in). Show the class view, gap map structure, learner recommendation overrides, and printable report.
 5. **Admin.** Show the overview, users, the item bank with the subject filter, and the data export.
 6. **One line on scale:** Classes 1 to 10, six subjects (Maths, Science and EVS, Social studies, and Learn English / Hindi / Kannada), about 1,050 questions, three languages.
 

@@ -11,6 +11,10 @@ export default function Summary() {
   const [error, setError] = useState(null);
 
   useEffect(() => {
+    document.title = "Summary · LearnBridge";
+  }, []);
+
+  useEffect(() => {
     api
       .get("/api/learner/summary/")
       .then((r) => (r.status === "diagnostic" ? navigate("/learn/play", { replace: true }) : setData(r)))
@@ -22,11 +26,27 @@ export default function Summary() {
     navigate("/learn/play");
   }
 
-  if (error) return <main className="page narrow"><p className="error" role="alert">{error}</p></main>;
-  if (!data) return <main className="page narrow"><Loading /></main>;
+  if (error)
+    return (
+      <main id="main" className="page narrow">
+        <div className="back-bar no-print">
+          <Link to="/learn/dashboard" className="textlink back-link">Back to dashboard</Link>
+        </div>
+        <p className="error" role="alert">{error}</p>
+      </main>
+    );
+  if (!data)
+    return (
+      <main id="main" className="page narrow">
+        <Loading />
+      </main>
+    );
 
   return (
-    <main className="page narrow">
+    <main id="main" className="page narrow">
+      <div className="back-bar no-print">
+        <Link to="/learn/dashboard" className="textlink back-link">Back to dashboard</Link>
+      </div>
       <h1>Thanks, {data.learner}. Here is what we found in {data.subject}</h1>
       <p className="lede">You seem most comfortable in <b>{data.strong}</b>. Each topic shows what to work on next.</p>
       <ul className="rows tall">

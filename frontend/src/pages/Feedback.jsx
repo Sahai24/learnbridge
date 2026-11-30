@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api.js";
 
 export default function Feedback() {
@@ -7,6 +7,10 @@ export default function Feedback() {
   const [comment, setComment] = useState("");
   const [error, setError] = useState(null);
   const [done, setDone] = useState(false);
+
+  useEffect(() => {
+    document.title = "Teacher feedback · LearnBridge";
+  }, []);
 
   async function send(e) {
     e.preventDefault();
@@ -21,14 +25,14 @@ export default function Feedback() {
 
   if (done)
     return (
-      <main className="page narrow">
+      <main id="main" className="page narrow">
         <h1>Feedback sent</h1>
         <p>Thank you. Your answer is counted on the evaluation page.</p>
       </main>
     );
 
   return (
-    <main className="page narrow">
+    <main id="main" className="page narrow">
       <h1>Feedback on the teacher report</h1>
       <p className="lede">Two quick questions about the class gap map and the printed report.</p>
       <form onSubmit={send} className="form">

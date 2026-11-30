@@ -11,11 +11,12 @@ export class ApiError extends Error {
 }
 
 async function request(method, url, data) {
+  const upload = data instanceof FormData;    // the browser sets the content type for file uploads
   const res = await fetch(url, {
     method,
     credentials: "same-origin",
-    headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
-    body: data === undefined ? undefined : JSON.stringify(data),
+    headers: { ...(upload ? {} : { "Content-Type": "application/json" }), "X-CSRFToken": csrf() },
+    body: data === undefined || upload ? data : JSON.stringify(data),
   });
   let json = {};
   try {

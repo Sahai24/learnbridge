@@ -1,9 +1,10 @@
 from django.urls import path, re_path
 
-from . import dashboards, views
+from . import booktests, dashboards, tts, views
 
 urlpatterns = [
     path("api/session/", views.session),
+    path("api/tts/", tts.tts),
     # learner
     path("api/learner/start/", views.learner_start),
     path("api/learner/leave/", views.learner_leave),
@@ -20,12 +21,28 @@ urlpatterns = [
     path("api/auth/login/", views.auth_login),
     path("api/auth/logout/", views.auth_logout),
     path("api/auth/register/", views.auth_register),
-    path("api/auth/demo/", views.auth_demo),
+    path("api/auth/dev/", views.auth_dev),
+    path("api/auth/dev/accounts/", views.auth_dev_accounts),
     # teacher
     path("api/teacher/overview/", dashboards.teacher_overview),
     path("api/teacher/classes/", views.teacher_classes),
     path("api/teacher/classes/<str:code>/", views.teacher_class),
     path("api/teacher/classes/<str:code>/learners/<int:pk>/", views.teacher_learner),
+    # ebooks, tests and student reports
+    path("api/teacher/tests/", booktests.teacher_all_tests),
+    path("api/teacher/classes/<str:code>/books/", booktests.class_books),
+    path("api/teacher/classes/<str:code>/books/<int:pk>/delete/", booktests.book_delete),
+    path("api/teacher/classes/<str:code>/chapters/<int:pk>/", booktests.chapter_detail),
+    path("api/teacher/classes/<str:code>/chapters/<int:pk>/generate/", booktests.chapter_generate),
+    path("api/teacher/classes/<str:code>/questions/<str:key>/", booktests.question_review),
+    path("api/teacher/classes/<str:code>/tests/", booktests.class_tests),
+    path("api/teacher/classes/<str:code>/tests/<int:pk>/", booktests.teacher_test),
+    path("api/teacher/classes/<str:code>/learners/<int:pk>/report/", booktests.learner_report),
+    path("api/learner/tests/", booktests.learner_tests),
+    path("api/learner/self-tests/", booktests.learner_self_test_create),
+    path("api/learner/tests/<int:pk>/start/", booktests.learner_test_start),
+    path("api/learner/attempts/<int:pk>/", booktests.learner_attempt),
+    path("api/learner/attempts/<int:pk>/submit/", booktests.learner_attempt_submit),
     # super admin
     path("api/admin/overview/", dashboards.admin_overview),
     path("api/admin/users/", dashboards.admin_users),

@@ -32,6 +32,7 @@ TOPIC_NAMES = {
     "maths.geometry": {"en": "Perimeter and area", "hi": "परिमाप और क्षेत्रफल", "kn": "ಸುತ್ತಳತೆ ಮತ್ತು ವಿಸ್ತೀರ್ಣ"},
     "maths.percent": {"en": "Percentages", "hi": "प्रतिशत", "kn": "ಶೇಕಡಾ"},
     "maths.algebra": {"en": "Algebra", "hi": "बीजगणित", "kn": "ಬೀಜಗಣಿತ"},
+    "maths.book": {"en": "Questions from the book", "hi": "पुस्तक के प्रश्न", "kn": "ಪುಸ್ತಕದ ಪ್ರಶ್ನೆಗಳು"},
     # science and EVS
     "science.living": {"en": "Living things", "hi": "जीव-जंतु", "kn": "ಜೀವಿಗಳು"},
     "science.body": {"en": "My body", "hi": "मेरा शरीर", "kn": "ನನ್ನ ದೇಹ"},

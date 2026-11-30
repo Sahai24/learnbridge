@@ -6,7 +6,7 @@ from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
-from django.db.models import Avg, Count
+from django.db.models import Avg, Count, Q
 from django.http import Http404, HttpResponse, JsonResponse
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods
@@ -21,7 +21,6 @@ from . import services
 from .models import Classroom, Item, Learner, Override, TeacherFeedback
 
 DEMO_USER = "demo_teacher"
-DEMO_CODE = "DEMO01"
 User = get_user_model()
 
 
@@ -59,8 +58,30 @@ def _grade(value, default=None):
 
 
 def _subjects_meta(grade=None):
-    keys = services.subjects_for(grade) if grade else list(SUBJECTS)
+    keys = services.subjects_for(grade) if grade else services.enabled_subjects()
     return [{"key": k, "names": SUBJECTS[k]["names"], "kind": SUBJECTS[k]["kind"]} for k in keys]
+
+
+def dev_login_allowed(request):
+    if not getattr(settings, "DEV_LOGIN", False):
+        return False
+    remote_addr = request.META.get("REMOTE_ADDR")
+    if remote_addr not in ("127.0.0.1", "::1", *getattr(settings, "DEV_LOGIN_EXTRA_IPS", ())):
+        return False
+    if "HTTP_X_FORWARDED_FOR" in request.META or "x-forwarded-for" in getattr(request, "headers", {}):
+        return False
+    try:
+        host = request.get_host()
+    except Exception:
+        return False
+    if host.startswith("["):
+        end = host.find("]")
+        host_no_port = host[:end + 1] if end != -1 else host
+    else:
+        host_no_port = host.split(":", 1)[0]
+    if host_no_port not in ("localhost", "127.0.0.1", "[::1]", "::1"):
+        return False
+    return True
 
 
 # ---------- session ----------
@@ -74,8 +95,9 @@ def session(request):
         "user": {"username": request.user.username, "is_demo": request.user.username == DEMO_USER,
                  "is_admin": request.user.is_superuser}
         if request.user.is_authenticated else None,
-        "demo_mode": settings.DEMO_MODE, "demo_code": DEMO_CODE,
+        "dev_login": dev_login_allowed(request),
         "teacher_signup": bool(settings.TEACHER_CODE),
+        "online_tts": getattr(settings, "ONLINE_TTS", True),
         "langs": [{"code": l, "name": C.LANG_NAMES[l]} for l in C.LANGS],
         "grades": list(GRADES), "subjects": _subjects_meta(),
     })
@@ -155,7 +177,7 @@ def learner_activity(request):
     learner = _learner(request)
     if not learner:
         return err("Start first.", 401)
-    pending = services.next_activity(learner)
+    pending = services.next_activity(learner, fresh=request.GET.get("fresh") == "1")
     if pending is None:
         return JsonResponse({"status": "summary"})
     item = Item.objects.get(key=pending["item"])
@@ -175,6 +197,8 @@ def learner_answer(request):
         return err("No question is waiting.", 409)
     item = Item.objects.get(key=pending["item"])
     d = body(request)
+    if d.get("key") and d["key"] != item.key:
+        return err("This question was replaced by a new one. Reload the page.", 409)
     shown = d.get("shown_lang") if d.get("shown_lang") in item.langs() else pending["lang"]
     try:
         chosen = int(d.get("choice"))
@@ -247,7 +271,7 @@ def auth_register(request):
     if str(d.get("code", "")) != settings.TEACHER_CODE:
         return err("Wrong teacher code.", 403)
     username, password = str(d.get("username", "")).strip(), str(d.get("password", ""))
-    if not username or username == DEMO_USER or User.objects.filter(username=username).exists():
+    if not username or username in (DEMO_USER, "dev_teacher", "dev_admin") or User.objects.filter(username=username).exists():
         return err("That username is not available.")
     try:
         validate_password(password)
@@ -257,15 +281,158 @@ def auth_register(request):
     return JsonResponse({"ok": True})
 
 
-@require_http_methods(["POST"])
-def auth_demo(request):
-    if not settings.DEMO_MODE:
+@require_http_methods(["GET"])
+def auth_dev_accounts(request):
+    if not dev_login_allowed(request):
         raise Http404
-    user = User.objects.filter(username=DEMO_USER).first()
-    if not user:
-        return err("Demo data has not been created on this server.", 404)
-    login(request, user)
-    return JsonResponse({"ok": True})
+
+    admins = list(
+        User.objects.filter(is_active=True, is_superuser=True)
+        .order_by("username")
+        .values("id", "username")
+    )
+
+    teachers_qs = (
+        User.objects.filter(is_active=True, is_superuser=False)
+        .prefetch_related("classrooms")
+        .order_by("username")
+    )
+    teachers = [
+        {
+            "id": u.id,
+            "username": u.username,
+            "is_demo": u.username == DEMO_USER,
+            "classes": [
+                {"name": c.name, "code": c.code, "grade": c.grade}
+                for c in u.classrooms.all()
+            ],
+        }
+        for u in teachers_qs
+    ]
+
+    learners_qs = (
+        Learner.objects.select_related("classroom")
+        .annotate(answers_count=Count("responses"))
+        .order_by("-created", "-id")
+    )
+    q = request.GET.get("q", "").strip()
+    if q:
+        learners_qs = learners_qs.filter(
+            Q(name__icontains=q) | Q(classroom__code__icontains=q)
+        )
+
+    learners_total = learners_qs.count()
+    learners = [
+        {
+            "id": l.id,
+            "name": l.name,
+            "grade": l.grade,
+            "class_name": l.classroom.name if l.classroom else None,
+            "code": l.classroom.code if l.classroom else None,
+            "answers": l.answers_count,
+        }
+        for l in learners_qs[:100]
+    ]
+
+    return JsonResponse({
+        "admins": admins,
+        "teachers": teachers,
+        "learners": learners,
+        "learners_total": learners_total,
+    })
+
+
+@require_http_methods(["POST"])
+def auth_dev(request):
+    if not dev_login_allowed(request):
+        raise Http404
+    d = body(request)
+    role = d.get("role")
+    if role not in ("teacher", "admin", "student"):
+        return err("Unknown role.", 400)
+
+    has_id = "id" in d and d["id"] is not None
+    if has_id:
+        target_id = d["id"]
+        if isinstance(target_id, bool) or not isinstance(target_id, int):
+            return err("Invalid id.", 400)
+
+        if role == "admin":
+            user = User.objects.filter(id=target_id, is_active=True, is_superuser=True).first()
+            if not user:
+                raise Http404
+            login(request, user)
+            return JsonResponse({"ok": True})
+
+        elif role == "teacher":
+            user = User.objects.filter(id=target_id, is_active=True, is_superuser=False).first()
+            if not user:
+                raise Http404
+            login(request, user)
+            return JsonResponse({"ok": True})
+
+        elif role == "student":
+            learner = Learner.objects.filter(id=target_id).first()
+            if not learner:
+                raise Http404
+            request.session["learner_id"] = learner.pk
+            return JsonResponse({"ok": True})
+
+    if role == "teacher":
+        user = User.objects.filter(username="dev_teacher").first()
+        if user:
+            if user.has_usable_password():
+                return err("Cannot take over account with a usable password.", 409)
+        else:
+            user = User(username="dev_teacher")
+            user.set_unusable_password()
+            user.save()
+        dev_class = Classroom.objects.filter(teacher=user, name="Dev class").first()
+        if not dev_class:
+            Classroom.objects.create(teacher=user, name="Dev class", grade=4)
+        elif dev_class.grade != 4:
+            dev_class.grade = 4
+            dev_class.save()
+        login(request, user)
+        return JsonResponse({"ok": True})
+
+    elif role == "admin":
+        user = User.objects.filter(username="dev_admin").first()
+        if user:
+            if user.has_usable_password():
+                return err("Cannot take over account with a usable password.", 409)
+            if not user.is_superuser or not user.is_staff:
+                user.is_superuser = True
+                user.is_staff = True
+                user.save()
+        else:
+            user = User(username="dev_admin", is_superuser=True, is_staff=True)
+            user.set_unusable_password()
+            user.save()
+        login(request, user)
+        return JsonResponse({"ok": True})
+
+    elif role == "student":
+        teacher = User.objects.filter(username="dev_teacher").first()
+        if teacher:
+            if teacher.has_usable_password():
+                return err("Cannot take over account with a usable password.", 409)
+        else:
+            teacher = User(username="dev_teacher")
+            teacher.set_unusable_password()
+            teacher.save()
+        dev_class = Classroom.objects.filter(teacher=teacher, name="Dev class").first()
+        if not dev_class:
+            dev_class = Classroom.objects.create(teacher=teacher, name="Dev class", grade=4)
+        elif dev_class.grade != 4:
+            dev_class.grade = 4
+            dev_class.save()
+
+        learner = Learner.objects.filter(classroom=dev_class, name="Dev student").first()
+        if not learner:
+            learner = services.start_learner("Dev student", classroom=dev_class)
+        request.session["learner_id"] = learner.pk
+        return JsonResponse({"ok": True})
 
 
 # ---------- teacher ----------

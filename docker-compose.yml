@@ -29,17 +29,23 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "${PORT:-8000}:8000"
+      # 127.0.0.1: reachable from this computer only. Dev login in Docker relies on this.
+      - "127.0.0.1:${PORT:-8000}:8000"
     environment:
       # Local default only. Set a long random SECRET_KEY in .env for anything shared.
       SECRET_KEY: ${SECRET_KEY:-local-compose-key-change-me-before-sharing}
       DEBUG: ${DEBUG:-0}
+      # Hidden passwordless dev login. Needs DEBUG=1 and DEV_LOGIN_DOCKER=1.
+      DEV_LOGIN: ${DEV_LOGIN:-1}
+      DEV_LOGIN_DOCKER: ${DEV_LOGIN_DOCKER:-0}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
       CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-}
-      # 1 shows "Open the demo class" and seeds a class of simulated learners.
-      DEMO_MODE: ${DEMO_MODE:-1}
       # Teachers need this code to sign up. Empty switches sign-up off.
       TEACHER_CODE: ${TEACHER_CODE:-}
+      SUBJECTS: ${SUBJECTS:-maths}
+      # Optional AI-written questions from uploaded books. Empty switches them off.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-}
       # Super admin for the /manage dashboard. Created on start when both are set.
       ADMIN_USERNAME: ${ADMIN_USERNAME:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}

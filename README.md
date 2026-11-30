@@ -1,8 +1,30 @@
 # LearnBridge
 
-Language-aware adaptive learning for **Classes 1 to 10**, in **six subjects**, in English, Hindi and Kannada.
+Language-aware adaptive learning for **Classes 1 to 10**, in English, Hindi and Kannada, currently **maths only**.
 A learner model keeps a **skill** score and a **language-confidence** score apart, so a wrong answer can be traced to
 the maths or to the words. Teachers get a class gap map, can override any recommendation, and can print a report.
+
+## Maths with fresh questions, books, tests and reports
+
+The app currently offers **maths only** (set `SUBJECTS` to bring the other subjects back; see Settings).
+
+* **New questions every visit.** Maths questions are generated when a student needs one (`engine/mathgen.py`): 12 topics,
+  several wordings each, numbers scaled to class and difficulty, three languages. Opening the practice page again gives a new
+  question. Two exceptions keep results meaningful: the second half of a language "twin pair" is the same question in the other
+  language, and a test paper stays the same until it is handed in.
+* **Ebooks.** On a class page, **Books and tests** takes a PDF, EPUB, Word or text file (25 MB). It is split into chapters and
+  matched to topics by keywords; the teacher corrects the ticks. Only the text is stored. Scanned books need OCR first.
+* **Tests.** The teacher picks chapters or topics. Every student gets the same topic and difficulty plan with their own questions.
+* **Student reports.** Weak topics first, likely mistakes (from which wrong choice was picked), how to improve, the book
+  chapters and pages to revisit, test scores and language notes. Rules are in `engine/advice.py`. Printable.
+* **Optional AI questions.** Put `GEMINI_API_KEY=...` in `.env` and teachers can have questions written from a chapter's own text
+  (`learn/aiquestions.py`). The default model is `gemini-3.1-flash-lite` (change with `AI_MODEL`; Google has scheduled this model to shut down on 7 May 2027, after which use
+  `gemini-3.5-flash-lite`); each request reads at most
+  about 32,000 characters of the chapter. The text is sent to Google, and on Google's free tier it may be used to improve
+  their products. A question reaches students only after a teacher approves it; they are in English only.
+
+Without a key, questions follow the **topics** a chapter covers; they do not quote the book, and chapters on other topics (for
+example trigonometry or statistics) get no questions.
 
 **Stack:** React (Vite, Framer Motion) · Django (JSON API) · pure-Python engine · SQLite or PostgreSQL · Docker and Docker Compose.
 
@@ -18,6 +40,28 @@ LOGIN_INFO.md  local sign-in details (git-ignored; made by make_login_info)
 ```
 
 The same `engine/` code runs the web app and the simulator that produces the evaluation numbers.
+
+## Dev login mode (hidden)
+
+When `DEBUG=1` and `DEV_LOGIN=1` (enabled by default in local debug), open `/dev`, press **Alt+Shift+D** on any page, or click the footer note at the bottom of the landing page five times within six seconds.
+It offers quick one-click login for local development and testing:
+- **Any registered student**: search and sign in directly as any learner to inspect their dashboard and progress.
+- **Any teacher**: sign in as any teacher account to see their classes and reports.
+- **Super admin**: sign in as any administrator for `/manage`.
+- **Quick test accounts**: instant default accounts (`dev_teacher`, `dev_admin`, `Dev student`) with an empty Class 4 "Dev class".
+
+Dev login only works for local loopback requests (`localhost`, `127.0.0.1` or `[::1]`) without forwarded headers (`X-Forwarded-For`), and it is impossible to enable when `DEBUG` is off. There are no visible links to it. Because dev login signs in to real accounts without a password, `DEBUG` must stay off wherever real data is exposed.
+
+**In Docker Compose** also set `DEBUG=1` and `DEV_LOGIN_DOCKER=1` in `.env`, then run `docker compose up -d --build`.
+Compose publishes the port on `127.0.0.1` only, so other computers cannot connect. To share it on a network, change the port
+line in `docker-compose.yml` and set `DEBUG=0` and `DEV_LOGIN_DOCKER=0` first.
+
+## Read aloud and design
+
+**Listen** reads the question and then each choice. The word being read glows, and after an answer is checked the right one is
+read out and lights up. Voices that do not report word positions get an estimated timing. Design tokens (shadows, corners,
+easing, colour scales) come from [Open Props](https://github.com/argyleink/open-props) (MIT); the app's own look is in
+`frontend/src/theme.css`.
 
 ## Classes and subjects
 
@@ -52,7 +96,9 @@ edited one by one in `/admin/`.
 | **Super admin** | `/manage` (**Administration**) | Platform totals and activity, teacher accounts (switch off or on), item-bank analytics that flag unclear Hindi or Kannada wording, learner list with delete (for data-removal requests), CSV export of all answers (learners as numbers only), and teacher feedback. |
 
 A student only appears on a teacher's page once they are **in that teacher's class**: they type the class code when starting,
-or later on their dashboard. The demo class codes are `DEMO01` (Class 4) and `DEMO07` (Class 7).
+or later on their dashboard. (Note that sample simulated classes `DEMO01` and `DEMO07` belong to `demo_teacher` and are only created
+by running `python manage.py seed_demo` by hand, with no web UI sign-in for that account; dev login's teacher is a separate account
+with an empty "Dev class".)
 
 **Sign-in details.** `python manage.py make_login_info` creates a sample teacher and class and writes `docs/LOGIN_INFO.md` (students, teacher, admin). The file is for local use and is git-ignored.
 
@@ -81,9 +127,12 @@ Then, each time you want to run it:
 
 ```powershell
 .venv\Scripts\Activate.ps1                # activate the virtual environment (optional; you can call .venv\Scripts\python directly)
-$env:DEBUG = "1"                           # local only: also turns on the demo button and teacher code "teacher"
 python manage.py runserver
 ```
+
+Debug mode is set in `.env`: `DEBUG=1` turns it on (local only; also turns on the hidden dev login and teacher code "teacher"),
+`DEBUG=0` turns it off. Restart the server after changing it. A `DEBUG` variable already set in the terminal wins over `.env`.
+With `DEBUG=0` on your own computer, also set `SECRET_KEY` and `INSECURE_COOKIES=1`.
 
 Open http://127.0.0.1:8000. For front-end work run `npm run dev` in `frontend/` (http://localhost:5173, API proxied to Django).
 `requirements.txt` lists the packages; `requirements.lock.txt` pins the exact versions this project was tested with.
@@ -98,7 +147,7 @@ docker compose up --build
 ```
 
 Open http://localhost:8000. This starts two containers: `web` (Django and the built React app, served by gunicorn) and `db` (PostgreSQL 16).
-On start it applies migrations, loads the 40-item bank and, when `DEMO_MODE=1`, creates the demo class.
+On start it applies migrations and loads the item bank.
 
 | Command | What it does |
 |---|---|
@@ -119,9 +168,8 @@ host name, and set `INSECURE_COOKIES=0` once it is served over HTTPS.
 3. When asked, type a **TEACHER_CODE** (the code your teachers need to create an account).
 4. You get a URL like `https://learnbridge.onrender.com`. Send it round.
 
-The free tier sleeps when idle (the first visit takes a minute) and its SQLite file is wiped on every redeploy. That is fine for
-a demo, because the demo class is rebuilt on start. For real classes add a free Postgres database (Neon or Supabase work) and set
-`DATABASE_URL`.
+The free tier sleeps when idle (the first visit takes a minute) and its SQLite file is wiped on every redeploy. For persistent
+data across redeploys, add a free Postgres database (Neon or Supabase work) and set `DATABASE_URL`.
 
 **Option B: show it from your laptop right now.** Run it locally, then in a second terminal use a tunnel such as
 `cloudflared tunnel --url http://localhost:8000` or `ngrok http 8000`. Add the tunnel's host name to `ALLOWED_HOSTS`
@@ -137,10 +185,14 @@ and `CSRF_TRUSTED_ORIGINS` (see below). It stops when your laptop does.
 | `DEBUG` | `1` for local use only. |
 | `ALLOWED_HOSTS` | Comma-separated host names the site answers to. Render's own host name is added automatically. |
 | `CSRF_TRUSTED_ORIGINS` | Comma-separated `https://...` origins, needed behind a tunnel or custom domain. |
-| `DEMO_MODE` | `1` shows "Open the demo class" and seeds the simulated class (no real children's data). |
+| `SUBJECTS` | Comma-separated subjects switched on. Default `maths`. |
+| `GEMINI_API_KEY`, `AI_MODEL` | Optional AI-written book questions. |
+| `MAX_BOOK_MB` | Largest ebook upload (default 25). |
+| `DEV_LOGIN` | When `DEBUG` is on, `1` (default) enables the hidden dev login at `/dev` (Alt+Shift+D) for local loopback requests. |
 | `TEACHER_CODE` | Teachers must enter this to sign up. Empty switches sign-up off. |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | Creates (or updates) the super admin for `/manage` on every start. Leave empty for none. |
 | `DATABASE_URL` | Optional Postgres URL. Default is a SQLite file. |
+| `ONLINE_TTS` | `1` (default) fetches audio from Google Translate TTS when the device lacks a voice (e.g. Kannada on Windows). `0` switches it off. |
 
 To use `/admin/`: `python manage.py createsuperuser`.
 
@@ -165,7 +217,7 @@ Re-run the tuning and evaluation with `python -m engine.evaluate --tune` then `p
 $env:DEBUG = "1"; .venv\Scripts\python manage.py test
 ```
 
-89 tests cover the engine, the question bank (every class has every subject, language lessons never shown in the language learned), the full learner journey (quick check per subject, summary, practice, self-paced study), joining a class, teacher access rules, all three dashboards, admin-only access, the CSV export and the API.
+113 tests cover the engine, generated questions, book reading, class tests, student reports, the question bank (every class has every subject, language lessons never shown in the language learned), the full learner journey (quick check per subject, summary, practice, self-paced study), joining a class, teacher access rules, all three dashboards, admin-only access, the CSV export and the API.
 
 ## Honest limits
 
@@ -174,4 +226,4 @@ $env:DEBUG = "1"; .venv\Scripts\python manage.py test
 - **Evaluation is on simulated learners.** RQ2 depends on assumed learning rules, which the evaluation page lists. These are not results from children.
 - **The four-way label is only about 40% accurate** after a 12-question check; the language factor mainly reduces false skill-gap flags. Teachers can override any label.
 - **Children's data.** Learners type a first name only. If you use real children, get school and parent consent and any ethics approval your college requires, and use a Postgres database you control.
-- **Audio** uses the browser's built-in speech; Kannada voices are missing on some devices.
+- **Audio** uses the browser's built-in speech when available. When a device lacks a voice (e.g. Kannada on Windows), audio is fetched from Google Translate's unofficial speech endpoint (`https://translate.google.com/translate_tts`). Question and option text is sent to Google; this is an unsupported address and may stop working if Google changes it. You can disable online TTS entirely by setting `ONLINE_TTS=0` (the frontend will then light up words silently if no local voice is installed).

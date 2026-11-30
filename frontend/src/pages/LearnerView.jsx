@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api.js";
 import { ErrorNote, GapTag, Loading, SubjectTabs, useFetch } from "../components/bits.jsx";
+import ClassHeader from "../components/ClassHeader.jsx";
 
 export default function LearnerView() {
   const { code, id } = useParams();
@@ -9,6 +10,10 @@ export default function LearnerView() {
   const { data, error, loading, reload } = useFetch(`/api/teacher/classes/${code}/learners/${id}/${subject ? `?subject=${subject}` : ""}`);
   const [note, setNote] = useState(null);
   const [saveError, setSaveError] = useState(null);
+
+  useEffect(() => {
+    document.title = data ? `${data.learner.name}: ${data.class.name} · LearnBridge` : "Learner · LearnBridge";
+  }, [data]);
 
   async function setKind(skillName, skill, kind) {
     setSaveError(null);
@@ -22,14 +27,15 @@ export default function LearnerView() {
   }
 
   return (
-    <main className="page">
-      <p className="small"><Link to={`/teacher/class/${code}`}>Back to {data ? data.class.name : "class"}</Link></p>
-      {loading && <Loading />}
-      {error && <ErrorNote error={error} />}
+    <main id="main" className="page">
+      {loading && !data && <Loading />}
+      {error && <ErrorNote error={error} onRetry={reload} />}
       {data && (
         <>
+          <ClassHeader classInfo={data.class} currentPage={data.learner.name} />
           <h1>{data.learner.name}</h1>
           <p className="muted">Class {data.learner.grade} · {data.learner.answers} answers · {data.learner.phase === "diagnostic" ? "still in the quick check for this subject" : "practising this subject"} · most comfortable in {data.strong}</p>
+          <p><Link className="btn" to={`/teacher/class/${code}/learner/${id}/report`}>Open the full report</Link></p>
           <SubjectTabs subjects={data.subjects} value={data.subject} onChange={setSubject} />
 
           <section className="band">
@@ -80,7 +86,7 @@ export default function LearnerView() {
                     <tr key={i}>
                       <td>{h.when}</td><td>{h.subject}: {h.skill}</td><td>{h.lang}</td>
                       <td>{h.correct ? "Right" : "Wrong"}</td>
-                      <td className="muted">{[h.phase === "diagnostic" ? "quick check" : "practice", h.switched ? "changed language" : null, h.support ? "word help" : null].filter(Boolean).join(", ")}</td>
+                      <td className="muted">{[{ diagnostic: "quick check", test: "test", self: "self study" }[h.phase] || "practice", h.switched ? "changed language" : null, h.support ? "word help" : null].filter(Boolean).join(", ")}</td>
                     </tr>
                   ))}
                   {data.history.length === 0 && <tr><td colSpan="5" className="muted">No answers yet.</td></tr>}

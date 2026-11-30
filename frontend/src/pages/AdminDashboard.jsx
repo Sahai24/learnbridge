@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "../api.js";
 import { ErrorNote, Loading, useFetch } from "../components/bits.jsx";
 import { DayBars, HBars, Kpis, LabelStack } from "../components/charts.jsx";
@@ -12,9 +13,9 @@ const TABS = [
 ];
 
 function Overview() {
-  const { data, error, loading } = useFetch("/api/admin/overview/", { every: 30000 });
+  const { data, error, loading, reload } = useFetch("/api/admin/overview/", { every: 30000 });
   if (loading) return <Loading />;
-  if (error) return <ErrorNote error={error} />;
+  if (error) return <ErrorNote error={error} onRetry={reload} />;
   const t = data.totals;
   return (
     <>
@@ -53,7 +54,7 @@ function Overview() {
         <div><h2>Server</h2></div>
         <dl className="facts">
           <div><dt>Database</dt><dd>{data.settings.database}</dd></div>
-          <div><dt>Demo mode</dt><dd>{data.settings.demo_mode ? "On: the demo class is open to visitors" : "Off"}</dd></div>
+          <div><dt>Dev login</dt><dd>{data.settings.dev_login ? "On" : "Off"}</dd></div>
           <div><dt>Teacher sign-up</dt><dd>{data.settings.teacher_signup ? "On, needs the teacher code" : "Off"}</dd></div>
           <div><dt>Debug mode</dt><dd>{data.settings.debug ? "On: turn this off before sharing" : "Off"}</dd></div>
           <div><dt>Teacher feedback</dt><dd>{data.feedback.n ? `${data.feedback.n} replies, average ${data.feedback.rating} of 5, ${data.feedback.would_change} would change a decision` : "None yet"}</dd></div>
@@ -76,7 +77,7 @@ function Teachers() {
     }
   }
   if (loading) return <Loading />;
-  if (error) return <ErrorNote error={error} />;
+  if (error) return <ErrorNote error={error} onRetry={reload} />;
   return (
     <section className="band">
       <h2>Accounts</h2>
@@ -105,12 +106,12 @@ function Teachers() {
 }
 
 function Items() {
-  const { data, error, loading } = useFetch("/api/admin/items/");
+  const { data, error, loading, reload } = useFetch("/api/admin/items/");
   const [only, setOnly] = useState(false);
   const [subject, setSubject] = useState("all");
   const [cap, setCap] = useState(100);
   if (loading) return <Loading />;
-  if (error) return <ErrorNote error={error} />;
+  if (error) return <ErrorNote error={error} onRetry={reload} />;
   const rows = [...data.items].sort((a, b) => (b.flag ? 1 : 0) - (a.flag ? 1 : 0) || a.key.localeCompare(b.key));
   const inSubject = subject === "all" ? rows : rows.filter((r) => r.subject === subject);
   const filtered = only ? inSubject.filter((r) => r.flag) : inSubject;
@@ -182,7 +183,7 @@ function Learners() {
           Learners without a class can't be seen by any teacher. Delete a learner to remove a child's data on request.
         </p>
         {loading && <Loading />}
-        {error && <ErrorNote error={error} />}
+        {error && <ErrorNote error={error} onRetry={reload} />}
         {err && <p className="error" role="alert">{err}</p>}
         {data && (
           <div className="scroll">
@@ -208,9 +209,9 @@ function Learners() {
 }
 
 function Feedback() {
-  const { data, error, loading } = useFetch("/api/admin/feedback/");
+  const { data, error, loading, reload } = useFetch("/api/admin/feedback/");
   if (loading) return <Loading />;
-  if (error) return <ErrorNote error={error} />;
+  if (error) return <ErrorNote error={error} onRetry={reload} />;
   return (
     <section className="band">
       <h2>Teacher feedback</h2>
@@ -231,9 +232,20 @@ function Feedback() {
 }
 
 export default function AdminDashboard() {
-  const [tab, setTab] = useState("overview");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawTab = searchParams.get("tab");
+  const tab = TABS.some(([k]) => k === rawTab) ? rawTab : "overview";
+
+  const setTab = (k) => {
+    setSearchParams(k === "overview" ? {} : { tab: k });
+  };
+
+  useEffect(() => {
+    document.title = "Administration · LearnBridge";
+  }, []);
+
   return (
-    <main className="page">
+    <main id="main" className="page">
       <h1>Site administration</h1>
       <div className="tabs" role="tablist" aria-label="Sections">
         {TABS.map(([k, name]) => (

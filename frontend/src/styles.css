@@ -281,3 +281,27 @@ button.textlink { font-size: inherit; }
 .form select { max-width: 14rem; }
 @media (max-width: 560px) { .subject-tabs button { padding: 0.5em 0.7em; } }
 .field-row select, .selfstudy .btn { justify-self: start; }
+
+/* ---------- books, tests, student reports ---------- */
+input[type="file"] { width: 100%; padding: 0.5em; border: 2px dashed var(--ink); border-radius: 6px; background: var(--white); font: inherit; }
+.chapters { list-style: none; padding: 0; margin: 0 0 24px; }
+.chapter { border-top: 1px solid var(--line); padding: 16px 0; }
+.chapter p { margin: 0.1em 0 0.5em; }
+.choices.small button { padding: 0.25em 0.7em; font-size: 0.88rem; }
+.choices button:disabled { cursor: default; }
+.panel { margin-top: 12px; padding: 14px 16px; background: var(--white); border: 1.5px solid var(--line); border-radius: 8px; }
+.panel .inline-form { margin: 8px 0; }
+.panel .inline-form select { width: auto; }
+.opts { margin: 6px 0; padding-left: 1.5em; }
+.picks { border: 0; padding: 0; margin: 0; display: grid; }
+.picks .check { margin: 2px 0; font-weight: 400; }
+.paper { padding-left: 1.4em; }
+.paper > li { border-top: 1px solid var(--line); padding: 18px 0; }
+.q-small { font-size: 1.25rem; margin: 0 0 0.4em; }
+.keys.small-keys { margin: 8px 0 0; }
+.small-keys .key { min-height: 3rem; font-size: 1.25rem; overflow-wrap: anywhere; }
+.topic { border-top: 1px solid var(--line); padding: 14px 0; }
+.topic h3 { margin: 0 0 4px; font-size: 1.2rem; }
+.topic h4 { margin: 12px 0 4px; font-size: 1rem; }
+.topic .plainlist { margin-top: 0; }
+@media print { .topic h3, .topic li { break-inside: avoid; } }

@@ -37,6 +37,11 @@ class Item(models.Model):
     text_kn = models.TextField(blank=True)
     options = models.JSONField()          # {"en": [4 choices], "hi": [...], "kn": [...]}, same order in every language
     answer = models.IntegerField()        # index of the right choice
+    BANK, GENERATED, BOOK = "bank", "generated", "book"
+    source = models.CharField(max_length=10, default=BANK, db_index=True)   # fixed bank, made on demand, or from an ebook
+    meta = models.JSONField(default=dict, blank=True)    # template, mistake code per choice, explanations
+    chapter = models.ForeignKey("Chapter", null=True, blank=True, on_delete=models.SET_NULL, related_name="items")
+    approved = models.BooleanField(default=True)         # AI-written book questions wait for the teacher
 
     class Meta:
         ordering = ["subject", "topic", "grade_min", "difficulty"]
@@ -81,8 +86,9 @@ class Response(models.Model):
     correct = models.BooleanField()
     switched = models.BooleanField(default=False)    # learner changed language before answering
     support = models.BooleanField(default=False)     # word help was shown
-    phase = models.CharField(max_length=12)          # diagnostic, practice or self
+    phase = models.CharField(max_length=12)          # diagnostic, practice, self or test
     created = models.DateTimeField(auto_now_add=True)
+    attempt = models.ForeignKey("Attempt", null=True, blank=True, on_delete=models.SET_NULL, related_name="responses")
 
     class Meta:
         ordering = ["created", "id"]
@@ -106,3 +112,72 @@ class TeacherFeedback(models.Model):
     would_change = models.BooleanField()
     comment = models.TextField(blank=True)
     created = models.DateTimeField(auto_now_add=True)
+
+
+class Book(models.Model):
+    """An ebook a teacher uploaded for a class. Only the text is kept, not the file."""
+    classroom = models.ForeignKey(Classroom, on_delete=models.CASCADE, related_name="books")
+    title = models.CharField(max_length=120)
+    filename = models.CharField(max_length=200)
+    created = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.title
+
+
+class Chapter(models.Model):
+    book = models.ForeignKey(Book, on_delete=models.CASCADE, related_name="chapters")
+    number = models.PositiveSmallIntegerField()
+    title = models.CharField(max_length=150)
+    text = models.TextField()
+    page_start = models.PositiveIntegerField(null=True, blank=True)
+    page_end = models.PositiveIntegerField(null=True, blank=True)
+    topics = models.JSONField(default=list, blank=True)     # skill keys; detected, then checked by the teacher
+
+    class Meta:
+        ordering = ["number"]
+
+    def __str__(self):
+        return f"{self.book.title}: {self.title}"
+
+
+class Test(models.Model):
+    """A class test or self test. The blueprint (topic and difficulty of each question) is the same for everyone;
+    the questions themselves are made fresh for each student."""
+    classroom = models.ForeignKey(Classroom, null=True, blank=True, on_delete=models.CASCADE, related_name="tests")
+    learner = models.ForeignKey(Learner, null=True, blank=True, on_delete=models.CASCADE, related_name="self_tests")
+    title = models.CharField(max_length=120)
+    blueprint = models.JSONField(default=list)      # [{topic, level (0-9), chapter (id or null)}]
+    book_questions = models.JSONField(default=list, blank=True)   # chapter ids whose approved questions may be used
+    open = models.BooleanField(default=True)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created", "-id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(classroom__isnull=False) | models.Q(learner__isnull=False),
+                name="test_has_classroom_or_learner",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        if not self.classroom_id and not self.learner_id:
+            from django.core.exceptions import ValidationError
+            raise ValidationError("Test must belong to either a classroom or a learner.")
+
+    def __str__(self):
+        return self.title
+
+
+class Attempt(models.Model):
+    test = models.ForeignKey(Test, on_delete=models.CASCADE, related_name="attempts")
+    learner = models.ForeignKey(Learner, on_delete=models.CASCADE, related_name="attempts")
+    paper = models.JSONField(default=list)          # item keys, in order
+    started = models.DateTimeField(auto_now_add=True)
+    submitted = models.DateTimeField(null=True, blank=True)
+    score = models.PositiveSmallIntegerField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["started", "id"]

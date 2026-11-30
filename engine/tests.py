@@ -4,6 +4,9 @@ import unittest
 
 from . import config as C
 from .classifier import classify, SECURE, SKILL, LANGUAGE, BOTH, UNKNOWN
+from . import mathgen
+from .advice import MISTAKES, TOPIC_PLANS
+from .books import BookError, detect_topics, read_book, split_by_headings
 from .content import all_items, available_langs
 from .curriculum import GRADES, SUBJECTS, TOPIC_NAMES, subject_langs
 from .model import LearnerState, anchor, predict, update, sigmoid
@@ -283,6 +286,94 @@ class ContentTests(unittest.TestCase):
             for g in GRADES:
                 bs = [i["difficulty"] for i in self.items if i["topic"] == topic and i["grade_min"] == g]
                 self.assertEqual(bs, sorted(bs))
+
+
+class GeneratorTests(unittest.TestCase):
+    """Fresh questions: the marked answer is recomputed from the English wording."""
+
+    def solve(self, template, text):
+        n = [int(x) for x in re.findall(r"\d+", text)]
+        place = {"ones": 0, "tens": 1, "hundreds": 2, "thousands": 3, "ten thousands": 4}
+        if template == "place":
+            digit, number = n[0], str(n[1])
+            return digit * 10 ** (len(number) - 1 - number.index(str(digit)))
+        if template == "place_digit":
+            name = re.search(r"in the (.+) place", text).group(1)
+            return int(str(n[0])[::-1][place[name]])
+        rules = {
+            "place_build": lambda: sum(n), "add": lambda: n[0] + n[1], "add_bare": lambda: n[0] + n[1],
+            "add_lib": lambda: n[0] + n[1], "add_missing": lambda: n[1] - n[0], "sub": lambda: n[0] - n[1],
+            "sub_bare": lambda: n[0] - n[1], "sub_bus": lambda: n[0] - n[1], "sub_more": lambda: n[0] - n[1],
+            "mul": lambda: n[0] * n[1], "mul_bare": lambda: n[0] * n[1], "mul_rows": lambda: n[0] * n[1],
+            "div": lambda: n[0] // n[1], "div_bare": lambda: n[0] // n[1], "div_boxes": lambda: n[0] // n[1],
+            "frac": lambda: n[2] * n[0] // n[1], "frac_story": lambda: n[0] * n[1] // n[2],
+            "frac_left": lambda: n[0] - n[0] * n[1] // n[2], "money": lambda: n[0] + n[1],
+            "money_change": lambda: n[1] - n[0], "money_many": lambda: n[0] * n[1],
+            "measure": lambda: n[0] * 100 + n[1], "measure_km": lambda: n[0] * 1000 + n[1],
+            "measure_kg": lambda: n[0] * 1000 + n[1], "time": lambda: (n[0] + n[1] - 1) % 12 + 1,
+            "time_mins": lambda: n[0] * 60 + n[1], "perimeter": lambda: 2 * (n[0] + n[1]), "area": lambda: n[0] * n[1],
+            "peri_square": lambda: 4 * n[0], "area_square": lambda: n[0] ** 2, "percent": lambda: n[0] * n[1] // 100,
+            "percent_off": lambda: n[0] - n[0] * n[1] // 100, "percent_of_what": lambda: n[0] * 100 // n[1],
+            "alg_add": lambda: n[1] - n[0], "alg_sub": lambda: n[0] + n[1], "alg_mul": lambda: n[1] // n[0],
+            "alg_two": lambda: (n[2] - n[1]) // n[0],
+        }
+        return rules[template]()
+
+    def test_every_generated_question_is_correct_and_well_formed(self):
+        seen = set()
+        for topic in mathgen.TOPICS:
+            lo, hi = mathgen.grade_range(topic)
+            for g in range(lo, hi + 1):
+                for idx in range(C.N_LEVELS):
+                    for k in range(40):
+                        q = mathgen.generate(topic, g, idx, random.Random(f"{topic}.{g}.{idx}.{k}"))
+                        seen.add(q["template"])
+                        text, opts = q["text"]["en"], q["options"]["en"]
+                        self.assertEqual(int(opts[q["answer"]]), self.solve(q["template"], text), text)
+                        self.assertEqual(len(set(opts)), 4, text)
+                        self.assertTrue(all(int(o) >= 0 for o in opts), text)
+                        self.assertIsNone(q["mistakes"][q["answer"]])
+                        self.assertTrue(all(c in MISTAKES for c in q["mistakes"] if c), q["mistakes"])
+                        numbers = {l: sorted(re.findall(r"\d+", q["text"][l])) for l in C.LANGS}
+                        self.assertEqual(numbers["en"], numbers["hi"], text)
+                        self.assertEqual(numbers["en"], numbers["kn"], text)
+        self.assertEqual(seen, set(self_templates()))
+
+    def test_questions_vary(self):
+        rng = random.Random(1)
+        for topic in mathgen.TOPICS:
+            texts = {mathgen.generate(topic, 5, 5, rng)["text"]["en"] for _ in range(100)}
+            self.assertGreater(len(texts), 40, topic)
+
+    def test_every_topic_has_a_teaching_plan(self):
+        self.assertTrue(set(mathgen.TOPICS) <= set(TOPIC_PLANS))
+
+
+def self_templates():
+    return ["place", "place_digit", "place_build", "add", "add_bare", "add_lib", "add_missing", "sub", "sub_bare", "sub_bus",
+            "sub_more", "mul", "mul_bare", "mul_rows", "div", "div_bare", "div_boxes", "frac", "frac_story", "frac_left",
+            "money", "money_change", "money_many", "measure", "measure_km", "measure_kg", "time", "time_mins", "perimeter",
+            "area", "peri_square", "area_square", "percent", "percent_off", "percent_of_what", "alg_add", "alg_sub",
+            "alg_mul", "alg_two"]
+
+
+class BookReadingTests(unittest.TestCase):
+    def test_headings_become_chapters_and_a_contents_page_is_ignored(self):
+        body = "We learn to multiply numbers using times tables. " * 10
+        pages = ["Contents\nChapter 1 Multiplication\nChapter 2 Time", "Chapter 1: Multiplication\n" + body,
+                 "Chapter 2: Time\n" + "Read the clock and count the hours and minutes. " * 10]
+        got = split_by_headings(pages)
+        self.assertEqual([(c["title"], c["page_start"], c["page_end"]) for c in got],
+                         [("Chapter 1: Multiplication", 2, 2), ("Chapter 2: Time", 3, 3)])
+        self.assertEqual(detect_topics(got[0]["title"], got[0]["text"]), ["maths.mul"])
+        self.assertEqual(detect_topics(got[1]["title"], got[1]["text"]), ["maths.time"])
+
+    def test_text_about_something_else_matches_no_topic(self):
+        self.assertEqual(detect_topics("Trigonometry", "Sine and cosine of an angle. " * 20), [])
+
+    def test_a_file_with_no_text_is_refused(self):
+        with self.assertRaises(BookError):
+            read_book("a.txt", b"")
 
 
 class SimulationTests(unittest.TestCase):

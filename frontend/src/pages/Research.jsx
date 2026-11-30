@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { ErrorNote, Loading, useFetch } from "../components/bits.jsx";
 
 const pct = (v) => `${Math.round(v * 100)}%`;
@@ -17,17 +18,22 @@ function Pair({ title, a, b, fmt, max, note }) {
 }
 
 export default function Research() {
-  const { data, error, loading } = useFetch("/api/research/");
+  const { data, error, loading, reload } = useFetch("/api/research/");
   const r = data && data.results;
+
+  useEffect(() => {
+    document.title = "How well it works · LearnBridge";
+  }, []);
+
   return (
-    <main className="page narrow-wide">
+    <main id="main" className="page narrow-wide">
       <h1>How well it works</h1>
       <p className="lede">
         These numbers come from simulated learners whose true skill and language confidence are known, so every label can
         be checked. They are not results from real children.
       </p>
       {loading && <Loading />}
-      {error && <ErrorNote error={error} />}
+      {error && <ErrorNote error={error} onRetry={reload} />}
       {data && !r && <p>The evaluation has not been run on this server yet.</p>}
       {r && (
         <>

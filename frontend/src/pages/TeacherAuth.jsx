@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api.js";
 import { useSession } from "../App.jsx";
@@ -29,8 +29,13 @@ export function TeacherLogin() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const { submit, error, busy } = useSubmit("/api/auth/login/", { username, password });
+
+  useEffect(() => {
+    document.title = "Teacher log in · LearnBridge";
+  }, []);
+
   return (
-    <main className="page narrow">
+    <main id="main" className="page narrow">
       <h1>Teacher log in</h1>
       <form onSubmit={submit} className="form">
         <label htmlFor="u">Username</label>
@@ -51,15 +56,20 @@ export function TeacherRegister() {
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const { submit, error, busy } = useSubmit("/api/auth/register/", { username, password, code });
+
+  useEffect(() => {
+    document.title = "Teacher sign up · LearnBridge";
+  }, []);
+
   if (!session.teacher_signup)
     return (
-      <main className="page narrow">
+      <main id="main" className="page narrow">
         <h1>Teacher accounts</h1>
         <p>Sign-up is switched off on this server. Ask the person who runs it for an account.</p>
       </main>
     );
   return (
-    <main className="page narrow">
+    <main id="main" className="page narrow">
       <h1>Create a teacher account</h1>
       <form onSubmit={submit} className="form">
         <label htmlFor="u">Username</label>

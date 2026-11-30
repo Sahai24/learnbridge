@@ -4,10 +4,13 @@ A learner studies one subject at a time. Each subject has its own track (quick c
 while the language-confidence scores are shared across subjects, because they describe the learner.
 """
 import random
+import secrets
 
+from django.conf import settings
 from django.db import transaction
 
 from engine import config as C
+from engine import mathgen
 from engine.classifier import LABEL_TEXT, classify
 from engine.content import all_items
 from engine.curriculum import SUBJECTS, TOPIC_NAMES, subject_langs, topic_name
@@ -29,11 +32,12 @@ def seed_items():
             "grade_max": it["grade_max"], "difficulty": it["difficulty"],
             "text_en": it["text"].get("en", ""), "text_hi": it["text"].get("hi", ""),
             "text_kn": it["text"].get("kn", ""), "options": it["options"], "answer": it["answer"]})
-    return Item.objects.count()
+    return Item.objects.filter(source=Item.BANK).count()
 
 
 def items_for(subject, grade, skill=None):
-    qs = Item.objects.filter(subject=subject, grade_min__lte=grade, grade_max__gte=grade)
+    """The fixed bank. It decides which topics a class has; maths questions themselves are made on demand."""
+    qs = Item.objects.filter(source=Item.BANK, subject=subject, grade_min__lte=grade, grade_max__gte=grade)
     return qs.filter(topic=skill) if skill else qs
 
 
@@ -48,7 +52,34 @@ def topics_for(subject, grade):
 
 
 def subjects_for(grade):
-    return [s for s in SUBJECTS if items_for(s, grade).exists()]
+    return [s for s in enabled_subjects() if items_for(s, grade).exists()]
+
+
+def enabled_subjects():
+    return [s for s in SUBJECTS if s in settings.ENABLED_SUBJECTS]
+
+
+# ---------------------------------------------------------------- fresh questions
+def make_item(topic, grade, idx, avoid=(), rng=None):
+    """Generate a new maths question and save it. `avoid` holds question texts this learner has already had."""
+    for _ in range(25):
+        q = mathgen.generate(topic, grade, idx, rng)
+        if q["text"]["en"] not in avoid:
+            break
+    return Item.objects.create(
+        key=f"gen.{topic}.{secrets.token_hex(8)}", subject=q["subject"], topic=topic, grade_min=grade, grade_max=grade,
+        difficulty=q["difficulty"], text_en=q["text"]["en"], text_hi=q["text"]["hi"], text_kn=q["text"]["kn"],
+        options=q["options"], answer=q["answer"], source=Item.GENERATED,
+        meta={"template": q["template"], "mistakes": q["mistakes"]})
+
+
+def seen_texts(learner):
+    return set(learner.responses.values_list("item__text_en", flat=True))
+
+
+def discard_unused(key):
+    """Delete a generated question that was shown but never answered."""
+    Item.objects.filter(key=key, source=Item.GENERATED, response__isnull=True).delete()
 
 
 def langs_of(subject):
@@ -85,7 +116,7 @@ def track(learner, subject, rng=None):
 
 
 def choose_subject(learner, subject):
-    if subject not in SUBJECTS or not items_for(subject, learner.grade).exists():
+    if subject not in subjects_for(learner.grade):
         raise ValueError("That subject is not available for this class.")
     learner.subject = subject
     learner.mode = None
@@ -114,6 +145,9 @@ def seen_counts(learner):
 def _pick(learner, subject, skill, target_b, lang, exclude=(), grade=None):
     """The least-seen question nearest the target difficulty that can be shown in `lang`."""
     grade = grade or learner.grade
+    if subject == "maths":      # a new question every time, at the difficulty asked for
+        base = target_b - C.GRADE_SHIFT * (grade - learner.grade)
+        return make_item(skill, grade, mathgen.idx_for(base), avoid=seen_texts(learner))
     counts = seen_counts(learner)
     pool = [it for it in items_for(subject, grade, skill) if it.key not in exclude]
     cands = [it for it in pool if lang in it.langs()] or pool or list(items_for(subject, grade, skill))
@@ -140,8 +174,34 @@ def _labels_for(learner, subject, st=None):
     return classify(st, skills=topics_for(subject, learner.grade), langs=langs_of(subject))
 
 
-def next_activity(learner):
+def refresh_pending(learner):
+    """Called when the learner opens the page again: swap the waiting question for a new one.
+
+    The one exception is the second half of a twin pair, which has to be the same question in the
+    other language, or the language comparison means nothing.
+    """
+    pending = learner.pending
+    if not pending:
+        return
+    item = Item.objects.filter(key=pending["item"]).first()
+    if item:
+        if item.source != Item.GENERATED or learner.responses.filter(item=item).exists():
+            return
+        t = track(learner, item.subject)
+        t["twins"] = {skill: key for skill, key in t["twins"].items() if key != item.key}
+    learner.pending = None
+    learner.save()
+    discard_unused(pending["item"])
+
+
+def next_activity(learner, fresh=False):
     """Return the pending activity dict, or None if the learner should see their summary first."""
+    enabled = subjects_for(learner.grade)
+    if learner.subject not in enabled or (learner.mode and learner.mode["subject"] not in enabled):
+        learner.subject, learner.mode, learner.pending = enabled[0], None, None     # that subject is switched off
+        learner.save()
+    if fresh:
+        refresh_pending(learner)
     if learner.pending:
         return learner.pending
     st = get_state(learner)

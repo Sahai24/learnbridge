@@ -69,10 +69,16 @@ export function useReducedMotion() {
 }
 
 export function useFetch(url, { every } = {}) {
-  const [state, setState] = useState({ data: null, error: null, loading: true, updated: null });
+  const [state, setState] = useState({ data: null, error: null, loading: !!url, updated: null });
   const [tick, setTick] = useState(0);
+
   useEffect(() => {
+    if (!url) {
+      setState({ data: null, error: null, loading: false, updated: null });
+      return undefined;
+    }
     let live = true;
+    setState((s) => ({ ...s, loading: true }));
     api
       .get(url)
       .then((data) => live && setState({ data, error: null, loading: false, updated: new Date().toLocaleTimeString("en-IN") }))
@@ -81,11 +87,13 @@ export function useFetch(url, { every } = {}) {
       live = false;
     };
   }, [url, tick]);
+
   useEffect(() => {
-    if (!every) return undefined;
+    if (!url || !every) return undefined;
     const id = setInterval(() => !document.hidden && setTick((t) => t + 1), every);
     return () => clearInterval(id);
-  }, [every]);
+  }, [url, every]);
+
   return { ...state, reload: () => setTick((t) => t + 1) };
 }
 
@@ -93,12 +101,22 @@ export function Loading() {
   return <p className="muted" role="status">Loading</p>;
 }
 
-export function ErrorNote({ error }) {
-  return <p className="error" role="alert">{error.message}</p>;
+export function ErrorNote({ error, onRetry }) {
+  return (
+    <div className="error-note" role="alert">
+      <p className="error">{error?.message || String(error)}</p>
+      {onRetry && (
+        <button type="button" className="btn small" onClick={onRetry}>
+          Try again
+        </button>
+      )}
+    </div>
+  );
 }
 
 // Subject switcher used on every dashboard. `subjects` come from the API: [{key, names, ...extra}].
 export function SubjectTabs({ subjects, value, onChange, hint }) {
+  if (subjects.length < 2) return null;
   return (
     <div className="tabs subject-tabs" role="tablist" aria-label="Subjects">
       {subjects.map((s) => (

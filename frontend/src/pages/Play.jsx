@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { api } from "../api.js";
-import { Marked, ScriptSwitch, useReducedMotion } from "../components/bits.jsx";
+import { ScriptSwitch, useReducedMotion } from "../components/bits.jsx";
+import SpokenText from "../components/SpokenText.jsx";
+import { useSpeaker } from "../speech.js";
 
 function Ticks({ done, total }) {
   return (
@@ -14,15 +16,6 @@ function Ticks({ done, total }) {
   );
 }
 
-function speak(q) {
-  if (!("speechSynthesis" in window)) return false;
-  window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(q.text);
-  u.lang = q.tts;
-  window.speechSynthesis.speak(u);
-  return true;
-}
-
 export default function Play() {
   const navigate = useNavigate();
   const reduced = useReducedMotion();
@@ -31,13 +24,15 @@ export default function Play() {
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [audioNote, setAudioNote] = useState(false);
+  const { at, failed, speak, stop } = useSpeaker();
 
   const load = useCallback(
-    async (lang) => {
+    async (lang, fresh) => {
       try {
-        const r = await api.get(`/api/learner/activity/${lang ? `?lang=${lang}` : ""}`);
+        const query = new URLSearchParams({ ...(lang && { lang }), ...(fresh && { fresh: 1 }) }).toString();
+        const r = await api.get(`/api/learner/activity/${query ? `?${query}` : ""}`);
         if (r.status === "summary") return navigate("/learn/summary", { replace: true });
+        stop();
         setQ(r.question);
         setError(null);
       } catch (e) {
@@ -45,18 +40,40 @@ export default function Play() {
         else setError(e.message);
       }
     },
-    [navigate]
+    [navigate, stop]
   );
 
+  // every visit to this page starts with a newly made question (once, even when React runs effects twice)
+  const visited = useRef(false);
   useEffect(() => {
-    load();
+    document.title = "Practice · LearnBridge";
+  }, []);
+
+  useEffect(() => {
+    if (q?.skill_name) {
+      document.title = `${q.skill_name} · Practice · LearnBridge`;
+    }
+  }, [q]);
+
+  useEffect(() => {
+    if (visited.current) return;
+    visited.current = true;
+    load(undefined, true);
   }, [load]);
+
+  function sayAnswer(r) {
+    speak([{ id: "answer", text: `${r.ui.answer_is} ${r.answer_text}`, lang: q.tts }]);
+  }
 
   async function check() {
     setBusy(true);
     setError(null);
+    stop();
     try {
-      setResult(await api.post("/api/learner/answer/", { choice, shown_lang: q.lang }));
+      const r = await api.post("/api/learner/answer/", { choice, shown_lang: q.lang, key: q.key });
+      setResult(r);
+      // say the right answer straight away, so the student hears and sees which one it was
+      sayAnswer(r);
     } catch (e) {
       setError(e.message);
     }
@@ -64,30 +81,43 @@ export default function Play() {
   }
 
   async function next() {
+    stop();
     setChoice(null);
     setResult(null);
     setQ(null);
     await load();
   }
 
+  // the question first, then each choice, which lights up while it is read
   function listen() {
-    const ok = speak(q);
-    const voices = "speechSynthesis" in window ? window.speechSynthesis.getVoices() : [];
-    const prefix = q.tts.slice(0, 2);
-    setAudioNote(!ok || (voices.length > 0 && !voices.some((v) => v.lang && v.lang.toLowerCase().startsWith(prefix))));
+    speak([
+      { id: "q", text: q.text, lang: q.tts },
+      ...q.options.map((o, i) => ({ id: `option-${i}`, text: o, lang: q.tts })),
+    ]);
   }
 
-  if (!q) return <main className="page narrow">{error ? <p className="error" role="alert">{error}</p> : <p className="muted" role="status">Getting your question</p>}</main>;
+  if (!q)
+    return (
+      <main id="main" className="page narrow">
+        <div className="back-bar no-print">
+          <Link to="/learn/dashboard" className="textlink back-link">Back to dashboard</Link>
+        </div>
+        {error ? <p className="error" role="alert">{error}</p> : <p className="muted" role="status">Getting your question</p>}
+      </main>
+    );
 
   const done = q.progress.done + (result ? 1 : 0);
   const options = result ? result.options : q.options;
   return (
-    <main className="page play">
+    <main id="main" className="page play">
+      <div className="back-bar no-print">
+        <Link to="/learn/dashboard" className="textlink back-link">Back to dashboard</Link>
+      </div>
+
       <div className="play-bar">
         <div>
           <b>{q.progress.label}</b>
           <span className="muted"> · {q.subject}: {q.skill_name}</span>
-          {" "}<Link className="textlink small" to="/learn/dashboard">My dashboard</Link>
         </div>
         {q.progress.total ? <Ticks done={done} total={q.progress.total} /> : <span className="muted">{done} practised</span>}
       </div>
@@ -96,7 +126,7 @@ export default function Play() {
 
       {q.reason && <p className="why">{q.reason}</p>}
 
-      <div className="question" lang={q.lang}>
+      <div className="slate question" lang={q.lang}>
         <AnimatePresence mode="wait" initial={false}>
           <motion.p
             key={`${q.key}-${q.lang}`}
@@ -106,13 +136,14 @@ export default function Play() {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.22 }}
           >
-            <Marked text={q.text} />
+            <SpokenText text={q.text} id="q" at={at} />
           </motion.p>
         </AnimatePresence>
       </div>
 
-      <button className="btn quiet small" onClick={listen}>{q.ui.listen}</button>
-      {audioNote && <span className="muted small"> Audio for this language may not be installed on this device.</span>}
+      <button className="btn quiet small" onClick={listen} disabled={!!result}>{q.ui.listen}</button>
+      {at && <button className="textlink small stop" onClick={stop} aria-label="Stop reading">■</button>}
+      {failed && <span className="muted small"> No sound for this language right now, so the words light up without sound.</span>}
 
       {q.help && (
         <div className="helpbox" lang={q.help.lang}>
@@ -144,7 +175,7 @@ export default function Play() {
             type="button"
             role="radio"
             aria-checked={choice === i}
-            className={`key ${choice === i ? "on" : ""} ${result && i === result.answer ? "right" : ""} ${result && choice === i && !result.correct ? "wrong" : ""}`}
+            className={`key ${choice === i ? "on" : ""} ${result && i === result.answer ? "right" : ""} ${result && choice === i && !result.correct ? "wrong" : ""} ${at && (at.id === `option-${i}` || (at.id === "answer" && result && i === result.answer)) ? "speaking" : ""}`}
             disabled={!!result}
             onClick={() => setChoice(i)}
             whileTap={reduced ? undefined : { scale: 0.96 }}
@@ -172,8 +203,11 @@ export default function Play() {
             lang={result.lang}
           >
             <p className="verdict">{result.correct ? result.ui.correct : result.ui.wrong}</p>
-            <p>{result.ui.answer_is}: <mark className="num">{result.answer_text}</mark></p>
-            <button className="btn" onClick={next} autoFocus>{result.ui.next}</button>
+            <p className="answer-line"><SpokenText text={`${result.ui.answer_is} ${result.answer_text}`} id="answer" at={at} /></p>
+            <div className="result-actions">
+              <button className="btn" onClick={next} autoFocus>{result.ui.next}</button>
+              <button className="btn quiet" onClick={() => sayAnswer(result)}>{q.ui.listen}</button>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

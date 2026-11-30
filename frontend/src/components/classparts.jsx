@@ -39,8 +39,22 @@ export function GapMap({ data, linkLearners = true }) {
           {data.rows.map((r) => (
             <tr key={r.learner.id}>
               <th scope="row">
-                {linkLearners ? <Link to={`/teacher/class/${data.class.code}/learner/${r.learner.id}`}>{r.learner.name}</Link> : r.learner.name}
-                <small className="muted">{r.learner.n} answers</small>
+                <div className="gapmap-learner">
+                  {linkLearners ? (
+                    <Link to={`/teacher/class/${data.class.code}/learner/${r.learner.id}`}>{r.learner.name}</Link>
+                  ) : (
+                    r.learner.name
+                  )}
+                  <small className="muted">{r.learner.n} answers</small>
+                  {linkLearners && (
+                    <Link
+                      className="textlink small report-link no-print"
+                      to={`/teacher/class/${data.class.code}/learner/${r.learner.id}/report`}
+                    >
+                      Report
+                    </Link>
+                  )}
+                </div>
               </th>
               {r.cells.map((c) => (
                 <td key={c.skill}>

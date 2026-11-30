@@ -37,8 +37,6 @@ The students on the demo classes are simulated. Anyone who starts with a code is
 
 Other teachers sign up themselves at {url}/teacher/register with the **teacher code** `{teacher_code}`.
 
-**Demo teacher (no password):** on the home page press **Open the demo class**. It shows the simulated classes DEMO01 and DEMO07.
-
 ## Super admin
 
 | | |

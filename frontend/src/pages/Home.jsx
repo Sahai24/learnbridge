@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { api, SCRIPT } from "../api.js";
 import { useSession } from "../App.jsx";
 import { GapLegend, GapTag, Marked, ScriptSwitch, useReducedMotion } from "../components/bits.jsx";
 
@@ -86,27 +85,23 @@ const NEXT = [
   ["secure", "Harder items, with the odd question in the other language."],
 ];
 
-export default function Home() {
-  const { session, refresh } = useSession();
-  const navigate = useNavigate();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
+const FEATURES = [
+  ["New questions every visit", "Questions are made on the spot, so there is no fixed list to memorise or copy."],
+  ["Your textbook, your tests", "Upload the class ebook, choose chapters and set a test. Each student gets their own questions at the same difficulty."],
+  ["A report for every student", "Which topics need work, the likely mistakes, how to fix them and which pages to read again."],
+];
 
-  async function openDemo() {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.post("/api/auth/demo/");
-      await refresh();
-      navigate("/teacher");
-    } catch (e) {
-      setError(e.message);
-      setBusy(false);
-    }
-  }
+export default function Home() {
+  const { session } = useSession();
+
+  useEffect(() => {
+    document.title = "LearnBridge · Language-aware learning";
+  }, []);
+
+  const teacherDest = session?.user ? "/teacher" : "/teacher/login";
 
   return (
-    <main className="page">
+    <main id="main" className="page">
       <section className="hero">
         <div className="hero-copy">
           <h1>A wrong answer: is it the maths, or the words?</h1>
@@ -115,19 +110,9 @@ export default function Home() {
             languages shows whether they need help with the subject, help with the language, or both.
           </p>
           <div className="actions">
-            <Link className="btn" to="/learn">Start learning</Link>
-            {session.demo_mode && (
-              <button className="btn quiet" onClick={openDemo} disabled={busy}>Open the demo class</button>
-            )}
-            <Link className="textlink" to="/teacher/login">Teacher log in</Link>
+            <Link className="btn" to="/learn">I am a student</Link>
+            <Link className="btn quiet" to={teacherDest}>I am a teacher</Link>
           </div>
-          {error && <p className="error" role="alert">{error}</p>}
-          {session.demo_mode && (
-            <p className="muted small">
-              The demo class holds simulated learners only. To appear in it, start learning with class code{" "}
-              <b>{session.demo_code}</b>.
-            </p>
-          )}
         </div>
         <HeroDemo />
       </section>
@@ -155,22 +140,21 @@ export default function Home() {
           </table>
         </div>
         <GapLegend />
-        <p className="muted small">Sample layout. The demo class shows the real thing.</p>
+        <p className="muted small">Sample layout with made-up names.</p>
       </section>
 
       <section className="band two">
         <div>
-          <h2>Classes 1 to 10, six subjects</h2>
-          <p className="muted">Questions are matched to the learner's class, and every topic can be studied in three languages.</p>
+          <h2>Maths for Classes 1 to 10</h2>
+          <p className="muted">Questions are matched to the learner's class and can be read in three languages.</p>
         </div>
         <ul className="rows">
-          {session.subjects.map((s) => (
-            <li key={s.key}>
+          {FEATURES.map(([title, what]) => (
+            <li key={title}>
               <div>
-                <b>{s.names.en}</b>
-                <p className="muted" lang="hi">{s.names.hi} · <span lang="kn">{s.names.kn}</span></p>
+                <b>{title}</b>
+                <p>{what}</p>
               </div>
-              <span className="muted small">{s.kind === "language" ? "Instructions in the other two languages" : "In English, Hindi or Kannada"}</span>
             </li>
           ))}
         </ul>

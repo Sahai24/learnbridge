@@ -10,8 +10,11 @@ from .models import Classroom, Item, Learner, Response, TeacherFeedback
 from .tests import answer_current, finish_quick_check, post
 
 User = get_user_model()
+# the app ships with maths only; these tests keep the other subjects working for when they are switched on
+all_subjects = override_settings(ENABLED_SUBJECTS=["maths", "science", "social", "english", "hindi", "kannada"])
 
 
+@all_subjects
 class StudentDashboardTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -152,6 +155,7 @@ class StudentDashboardTests(TestCase):
         self.assertEqual(c.get("/api/learner/dashboard/").json()["learner"]["grade"], 4)
 
 
+@all_subjects
 class TeacherDashboardTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -207,7 +211,8 @@ class TeacherDashboardTests(TestCase):
         self.assertEqual(d["attention"], [])
 
 
-@override_settings(DEMO_MODE=True)
+@all_subjects
+@override_settings(DEV_LOGIN=True)
 class AdminDashboardTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -241,7 +246,7 @@ class AdminDashboardTests(TestCase):
         d = self.as_admin().get("/api/admin/overview/").json()
         t = d["totals"]
         self.assertEqual((t["learners"], t["classes"], t["teachers"]), (24, 2, 1))    # demo account and admin not counted
-        self.assertEqual(t["items"], Item.objects.count())
+        self.assertEqual(t["items"], Item.objects.exclude(source=Item.GENERATED).count())
         self.assertGreater(t["items"], 1000)
         self.assertGreater(t["answers"], 400)
         self.assertEqual(d["feedback"]["n"], 1)
@@ -250,7 +255,7 @@ class AdminDashboardTests(TestCase):
         self.assertEqual({g["name"]: g["learners"] for g in d["grades"] if g["learners"]}, {"Class 4": 16, "Class 7": 8})
         self.assertEqual(len(d["daily"]), 21)
         self.assertGreater(sum(x["n"] for x in d["labels"]), 100)
-        self.assertTrue(d["settings"]["demo_mode"])
+        self.assertTrue(d["settings"]["dev_login"])
 
     def test_switching_a_teacher_off_blocks_their_login_but_not_admins(self):
         a = self.as_admin()
@@ -270,7 +275,10 @@ class AdminDashboardTests(TestCase):
             Response.objects.create(learner=learner, item=item, lang="kn", correct=i < 3, phase="practice")
         d = self.as_admin().get("/api/admin/items/").json()
         rows = {r["key"]: r for r in d["items"]}
-        self.assertEqual(len(rows), Item.objects.count())
+        fixed = Item.objects.exclude(source=Item.GENERATED).count()
+        self.assertEqual(sum(1 for k in rows if not k.startswith("generated:")), fixed)
+        self.assertTrue(any(k.startswith("generated:") for k in rows))              # one row per wording
+        self.assertEqual(len(rows), len(d["items"]))
         self.assertEqual({r["subject"] for r in rows.values()}, {"maths", "science", "social", "english", "hindi", "kannada"})
         self.assertIn("Kannada", rows["maths.add.g4.04"]["flag"])
         self.assertIsNone(rows["maths.place.g1.00"]["flag"])

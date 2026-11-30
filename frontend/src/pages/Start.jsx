@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api.js";
 import { useSession } from "../App.jsx";
@@ -12,6 +12,10 @@ export default function Start() {
   const [grade, setGrade] = useState(4);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    document.title = "Start learning · LearnBridge";
+  }, []);
 
   async function begin(e) {
     e.preventDefault();
@@ -33,7 +37,7 @@ export default function Start() {
   }
 
   return (
-    <main className="page narrow">
+    <main id="main" className="page narrow">
       <h1>Let's begin</h1>
       {session.learner && (
         <section className="block">
@@ -52,8 +56,7 @@ export default function Start() {
           <label htmlFor="code">Class code <span className="muted">(from your teacher)</span></label>
           <input id="code" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} maxLength={8} autoComplete="off" placeholder="Ask your teacher" />
           <p className="muted small">
-            With a class code your teacher can see your progress. You can also join a class later from your dashboard.
-            {session.demo_mode && <> To appear in the demo class, use <b>{session.demo_code}</b>.</>} Use your first name only.
+            With a class code your teacher can see your progress. You can also join a class later from your dashboard. Use your first name only.
           </p>
           {error && <p className="error" role="alert">{error}</p>}
           <button className="btn" disabled={busy || !name.trim()}>Start</button>
