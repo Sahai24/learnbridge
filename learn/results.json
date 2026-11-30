@@ -1,0 +1,104 @@
+{
+  "seed_note": "tuned on seed 1, tested on seed 2 (different learners)",
+  "params_two_factor": {
+    "k_theta": 0.3,
+    "k_lam": 0.2,
+    "theta_thr": 0.2,
+    "lam_thr": 0.3
+  },
+  "params_baseline": {
+    "k_theta": 0.4,
+    "theta_thr": 0.3
+  },
+  "rq1": {
+    "n_learners": 600,
+    "n_skill_labels": 2400,
+    "skill_gap": {
+      "two_factor": {
+        "accuracy": 0.69125,
+        "precision": 0.6230706742485784,
+        "recall": 0.7346743295019157,
+        "f1": 0.6742857142857143,
+        "false_positive_rate": 0.3421828908554572
+      },
+      "baseline": {
+        "accuracy": 0.64375,
+        "precision": 0.5603063178047224,
+        "recall": 0.8409961685823755,
+        "f1": 0.6725392569896591,
+        "false_positive_rate": 0.5081120943952803
+      }
+    },
+    "four_class_accuracy": {
+      "two_factor": 0.40166666666666667,
+      "baseline": 0.35375
+    },
+    "four_class_macro_f1_two_factor": 0.3936861358891948,
+    "language_gap_mistaken_for_skill_gap": {
+      "cases": 636,
+      "two_factor": 0.4418238993710692,
+      "baseline": 0.5628930817610063
+    },
+    "response_prediction": {
+      "auc": {
+        "two_factor": 0.6571273329119606,
+        "baseline": 0.6532804020720239
+      },
+      "log_loss": {
+        "two_factor": 0.6679374902687608,
+        "baseline": 0.6707757737742004
+      }
+    }
+  },
+  "rq2": {
+    "n_learners": 269,
+    "cap": 200,
+    "overall": {
+      "gap": {
+        "mean": 37.899628252788105,
+        "median": 34,
+        "within_cap": 1.0
+      },
+      "score": {
+        "mean": 43.152416356877325,
+        "median": 39,
+        "within_cap": 1.0
+      }
+    },
+    "language_weak": {
+      "n": 121,
+      "gap": {
+        "mean": 37.21487603305785,
+        "median": 34,
+        "within_cap": 1.0
+      },
+      "score": {
+        "mean": 45.578512396694215,
+        "median": 40,
+        "within_cap": 1.0
+      }
+    },
+    "language_ok": {
+      "n": 148,
+      "gap": {
+        "mean": 38.45945945945946,
+        "median": 34.5,
+        "within_cap": 1.0
+      },
+      "score": {
+        "mean": 41.16891891891892,
+        "median": 38.0,
+        "within_cap": 1.0
+      }
+    }
+  },
+  "assumptions": [
+    "Learners are simulated: true skill ~ N(0.2, 1) per skill; the strongest language has confidence 0, each other language is either close to it or clearly weaker.",
+    "Answers include guessing (15% floor) and slips (8% ceiling), so the engine's model is not an exact match.",
+    "True skill gap: skill < 0.0. True language gap: weakest language confidence < -0.6.",
+    "RQ1: the diagnostic (12 activities plus probes) is identical for both models; the baseline is single-skill Elo.",
+    "RQ2 learning rules are assumptions: a practice item raises true skill by 0.08, but only by 0.03 when a language barrier blocks it (weak language, no word support).",
+    "RQ2 'score-only' recommends the weakest skill by single-skill Elo in the learner's class language, with no language support.",
+    "These are simulation results, not evidence from real children."
+  ]
+}

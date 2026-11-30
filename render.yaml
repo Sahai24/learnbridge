@@ -1,0 +1,18 @@
+# One-click deploy on Render: push this folder to GitHub, then New > Blueprint.
+services:
+  - type: web
+    name: learnbridge
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/session/
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DEMO_MODE
+        value: "1"
+      - key: TEACHER_CODE
+        sync: false        # you type this in the Render dashboard
+      - key: ADMIN_USERNAME
+        value: admin
+      - key: ADMIN_PASSWORD
+        sync: false        # you type this in the Render dashboard

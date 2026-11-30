@@ -1,0 +1,51 @@
+# LearnBridge: web app + PostgreSQL, started with one command:
+#
+#     docker compose up --build
+#
+# Then open http://localhost:8000 . Data lives in the "pgdata" volume and survives restarts;
+# `docker compose down -v` deletes it. Settings come from a .env file next to this one
+# (copy .env.example to .env); every variable below has a safe local default.
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: learnbridge
+      POSTGRES_USER: learnbridge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-learnbridge}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U learnbridge -d learnbridge"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  web:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      # Local default only. Set a long random SECRET_KEY in .env for anything shared.
+      SECRET_KEY: ${SECRET_KEY:-local-compose-key-change-me-before-sharing}
+      DEBUG: ${DEBUG:-0}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+      CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-}
+      # 1 shows "Open the demo class" and seeds a class of simulated learners.
+      DEMO_MODE: ${DEMO_MODE:-1}
+      # Teachers need this code to sign up. Empty switches sign-up off.
+      TEACHER_CODE: ${TEACHER_CODE:-}
+      # Super admin for the /manage dashboard. Created on start when both are set.
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # 1 because http://localhost has no HTTPS. Set to 0 when the site is served over HTTPS.
+      INSECURE_COOKIES: ${INSECURE_COOKIES:-1}
+      DATABASE_URL: postgres://learnbridge:${POSTGRES_PASSWORD:-learnbridge}@db:5432/learnbridge
+
+volumes:
+  pgdata:
