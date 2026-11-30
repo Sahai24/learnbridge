@@ -196,6 +196,19 @@ and `CSRF_TRUSTED_ORIGINS` (see below). It stops when your laptop does.
 
 To use `/admin/`: `python manage.py createsuperuser`.
 
+## Adding teachers
+
+There are two ways to add teacher accounts:
+
+1. **Administrator adds teachers**: A signed-in super administrator opens Site administration at `/manage?tab=teachers`, fills in the "Add a teacher" form (username, password, and confirmation), and gives the teacher their password privately.
+2. **Self sign-up with a code**: Set `TEACHER_CODE` in the environment (e.g. in `.env`). Teachers can then visit `/teacher/register`, enter the teacher code, and create their own account. Leaving `TEACHER_CODE` empty switches self-registration off.
+
+### Creating the first administrator
+
+To access `/manage`, an administrator account is required:
+- **Environment variables (local or Docker)**: Set `ADMIN_USERNAME` and `ADMIN_PASSWORD` in your environment or `.env`. The server runs `manage.py bootstrap_admin` on startup to create or update this super admin automatically.
+- **Command line**: Run `.venv\Scripts\python manage.py bootstrap_admin --username <username> --password <password>` (or `python manage.py createsuperuser`). In Docker, run `docker compose exec web python manage.py bootstrap_admin --username <username> --password <password>`.
+
 ## How it maps to the project plan
 
 | Plan item | Where it lives |

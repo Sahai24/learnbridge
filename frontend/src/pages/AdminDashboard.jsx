@@ -67,6 +67,40 @@ function Overview() {
 function Teachers() {
   const { data, error, loading, reload } = useFetch("/api/admin/users/");
   const [err, setErr] = useState(null);
+  const [newUsername, setNewUsername] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [addBusy, setAddBusy] = useState(false);
+  const [addErr, setAddErr] = useState(null);
+  const [addSuccess, setAddSuccess] = useState(null);
+
+  async function handleAddTeacher(e) {
+    e.preventDefault();
+    setAddErr(null);
+    setAddSuccess(null);
+    if (newPassword !== confirmPassword) {
+      setAddErr("Passwords do not match.");
+      return;
+    }
+    setAddBusy(true);
+    try {
+      const res = await api.post("/api/admin/users/", {
+        username: newUsername,
+        password: newPassword,
+      });
+      const createdName = res.user?.username || newUsername;
+      setAddSuccess(`Teacher account "${createdName}" created. Give the teacher their password privately.`);
+      setNewUsername("");
+      setNewPassword("");
+      setConfirmPassword("");
+      reload();
+    } catch (e) {
+      setAddErr(e.message);
+    } finally {
+      setAddBusy(false);
+    }
+  }
+
   async function toggle(u) {
     setErr(null);
     try {
@@ -76,10 +110,48 @@ function Teachers() {
       setErr(e.message);
     }
   }
+
   if (loading) return <Loading />;
   if (error) return <ErrorNote error={error} onRetry={reload} />;
+
   return (
     <section className="band">
+      <h2>Add a teacher</h2>
+      <p className="muted">Create an account for a teacher who needs access to LearnBridge.</p>
+      {addSuccess && <p className="notice" role="status">{addSuccess}</p>}
+      {addErr && <p className="error" role="alert">{addErr}</p>}
+      <form onSubmit={handleAddTeacher} className="form" style={{ maxWidth: 420, marginBottom: "2rem" }}>
+        <label htmlFor="tu">Username</label>
+        <input
+          id="tu"
+          value={newUsername}
+          onChange={(e) => setNewUsername(e.target.value)}
+          autoComplete="username"
+          required
+        />
+        <label htmlFor="tp">Password <span className="muted">(at least 8 characters)</span></label>
+        <input
+          id="tp"
+          type="password"
+          value={newPassword}
+          onChange={(e) => setNewPassword(e.target.value)}
+          autoComplete="new-password"
+          required
+        />
+        <label htmlFor="tcp">Confirm password</label>
+        <input
+          id="tcp"
+          type="password"
+          value={confirmPassword}
+          onChange={(e) => setConfirmPassword(e.target.value)}
+          autoComplete="new-password"
+          required
+        />
+        <button className="btn" disabled={addBusy}>
+          {addBusy ? "Adding..." : "Add teacher"}
+        </button>
+      </form>
+
       <h2>Accounts</h2>
       <p className="muted">Switch a teacher off to block their login. Their classes and learners stay.</p>
       {err && <p className="error" role="alert">{err}</p>}

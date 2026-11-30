@@ -305,3 +305,65 @@ class AdminDashboardTests(TestCase):
         self.assertEqual(post(a, f"/api/admin/learners/{learner.pk}/delete/").status_code, 200)
         self.assertEqual(Response.objects.count(), total - n)
         self.assertEqual(post(a, f"/api/admin/learners/{learner.pk}/delete/").status_code, 404)
+
+    def test_admin_creates_teacher_and_validation(self):
+        a = self.as_admin()
+
+        # 1. Admin creates a teacher who can then sign in
+        r = post(a, "/api/admin/users/", {"username": "new_teacher", "password": "secure-pass-word-123"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["user"]["username"], "new_teacher")
+        self.assertNotIn("password", r.json())
+        self.assertNotIn("password", r.json()["user"])
+
+        # Check teacher can sign in
+        tc = Client()
+        self.assertTrue(tc.login(username="new_teacher", password="secure-pass-word-123"))
+        sess = tc.get("/api/session/").json()
+        self.assertFalse(sess["user"]["is_admin"])
+
+        # Check DB flags: ordinary active teacher, not staff or superuser
+        u = User.objects.get(username="new_teacher")
+        self.assertTrue(u.is_active)
+        self.assertFalse(u.is_staff)
+        self.assertFalse(u.is_superuser)
+
+        # 2. Non-admin and signed-out are refused
+        anon = Client()
+        self.assertEqual(post(anon, "/api/admin/users/", {"username": "anon_teacher", "password": "pass-word-123"}).status_code, 401)
+        self.assertEqual(post(tc, "/api/admin/users/", {"username": "teacher_teacher", "password": "pass-word-123"}).status_code, 403)
+
+        # 3. Extra superuser fields ignored
+        r_sneaky = post(a, "/api/admin/users/", {
+            "username": "sneaky_teacher",
+            "password": "secure-pass-word-123",
+            "is_superuser": True,
+            "is_staff": True,
+        })
+        self.assertEqual(r_sneaky.status_code, 200)
+        sneaky = User.objects.get(username="sneaky_teacher")
+        self.assertFalse(sneaky.is_superuser)
+        self.assertFalse(sneaky.is_staff)
+
+        # 4. Weak password rejected
+        self.assertEqual(post(a, "/api/admin/users/", {"username": "weak_pw_teacher", "password": "short"}).status_code, 400)
+
+        # 5. Duplicate username (different case) rejected
+        self.assertEqual(post(a, "/api/admin/users/", {"username": "T1", "password": "secure-pass-word-123"}).status_code, 400)
+        self.assertEqual(post(a, "/api/admin/users/", {"username": "NEW_TEACHER", "password": "secure-pass-word-123"}).status_code, 400)
+
+        # 6. Reserved usernames rejected
+        for res in ("demo_teacher", "dev_teacher", "dev_admin", "Demo_Teacher"):
+            self.assertEqual(post(a, "/api/admin/users/", {"username": res, "password": "secure-pass-word-123"}).status_code, 400)
+
+        # 7. Invalid usernames rejected (invalid characters, whitespace, over 150 chars, empty)
+        self.assertEqual(post(a, "/api/admin/users/", {"username": "invalid name with space", "password": "secure-pass-word-123"}).status_code, 400)
+        self.assertEqual(post(a, "/api/admin/users/", {"username": "bad!name#", "password": "secure-pass-word-123"}).status_code, 400)
+        self.assertEqual(post(a, "/api/admin/users/", {"username": "a" * 151, "password": "secure-pass-word-123"}).status_code, 400)
+        self.assertEqual(post(a, "/api/admin/users/", {"username": "", "password": "secure-pass-word-123"}).status_code, 400)
+
+        # 8. GET unchanged
+        get_res = a.get("/api/admin/users/")
+        self.assertEqual(get_res.status_code, 200)
+        self.assertIn("users", get_res.json())
+        self.assertEqual(get_res.json()["you"], self.admin.pk)

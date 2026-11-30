@@ -5,6 +5,8 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 from django.db.models import Avg, Count
 from django.http import Http404, JsonResponse, StreamingHttpResponse
 from django.utils import timezone
@@ -332,8 +334,48 @@ def admin_overview(request):
     })
 
 
+RESERVED_TEACHER_USERNAMES = {"demo_teacher", "dev_teacher", "dev_admin"}
+
+
+@require_http_methods(["GET", "POST"])
 @admin_required
 def admin_users(request):
+    if request.method == "POST":
+        d = body(request)
+        username = str(d.get("username", "")).strip()
+        password = str(d.get("password", ""))
+
+        if not username:
+            return err("Username is required.")
+        if len(username) > 150:
+            return err("Username cannot exceed 150 characters.")
+
+        try:
+            User._meta.get_field("username").run_validators(username)
+        except ValidationError as e:
+            return err(" ".join(e.messages))
+
+        if username.lower() in RESERVED_TEACHER_USERNAMES:
+            return err("That username is reserved.")
+
+        if User.objects.filter(username__iexact=username).exists():
+            return err("A user with that username already exists.")
+
+        try:
+            validate_password(password)
+        except ValidationError as e:
+            return err(" ".join(e.messages))
+
+        # Always creates an active ordinary teacher (never staff or superuser; ignores any such fields)
+        user = User.objects.create_user(
+            username=username,
+            password=password,
+            is_active=True,
+            is_staff=False,
+            is_superuser=False,
+        )
+        return JsonResponse({"ok": True, "user": {"id": user.pk, "username": user.username}})
+
     rows = []
     for u in User.objects.annotate(nc=Count("classrooms", distinct=True)).order_by("-is_superuser", "username"):
         rows.append({"id": u.pk, "username": u.username, "classes": u.nc, "active": u.is_active,
