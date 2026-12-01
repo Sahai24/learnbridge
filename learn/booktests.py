@@ -130,6 +130,7 @@ def _ai_question_detail(item):
         "passage_text": item.meta.get("passage_text", []),
         "chapter_title": item.chapter.title if item.chapter else None,
         "approved": item.approved,
+        "source_note": item.meta.get("source_note") or ("Sample question written for demo data" if item.meta.get("sample_demo") else ("Written by Gemini" if item.source == Item.BOOK else "")),
     }
 
 
@@ -156,8 +157,16 @@ def chapter_detail(request, code, pk):
 @require_http_methods(["POST"])
 def chapter_generate(request, code, pk):
     ch = _chapter_for(request, code, pk)
+    d = body(request)
+    count = _int(d.get("count"), 5)
+    langs = d.get("langs") if isinstance(d.get("langs"), list) else ["en", "hi", "kn"]
     try:
-        saved, note = aiquestions.generate(ch, ch.book.classroom.grade, _int(body(request).get("count"), 5))
+        saved, note = aiquestions.generate(
+            target=ch,
+            grade=ch.book.classroom.grade,
+            count=count,
+            langs=langs,
+        )
     except aiquestions.AIError as e:
         return err(str(e), 502 if settings.AI_QUESTIONS else 409)
     return JsonResponse({"ok": True, "n": len(saved), "note": note})

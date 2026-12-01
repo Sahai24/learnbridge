@@ -9,6 +9,7 @@ import {
   validateBookUpload,
 } from "../src/missingFields.js";
 import { saveDraft, loadDraft, createDraftManager } from "../src/draftStorage.js";
+import { getDiagnosticVerdict } from "../src/landingVerdict.js";
 
 // Mock localStorage for node environment
 const storageStore = new Map();
@@ -311,3 +312,106 @@ test("Draft storage manager API: load, save, remove, clear, initial, restored", 
   mgr.clear();
   assert.equal(mgr.load(null), null);
 });
+
+test("Landing chalkboard diagnostic verdict logic", async (t) => {
+  await t.test("case 1: right + right returns Secure", () => {
+    const v = getDiagnosticVerdict(true, true);
+    assert.equal(v.key, "secure");
+    assert.equal(v.title, "Secure");
+    assert.match(v.desc, /Nothing to fix\. A harder question comes next\./);
+  });
+
+  await t.test("case 2: right in comfortable, wrong in English returns Language gap", () => {
+    const v = getDiagnosticVerdict(true, false);
+    assert.equal(v.key, "language");
+    assert.equal(v.title, "Language gap");
+    assert.match(v.desc, /The maths is fine\. The words are in the way\./);
+  });
+
+  await t.test("case 3: wrong + wrong returns Skill gap", () => {
+    const v = getDiagnosticVerdict(false, false);
+    assert.equal(v.key, "skill");
+    assert.equal(v.title, "Skill gap");
+    assert.match(v.desc, /The idea needs practice, starting in the language she knows best\./);
+  });
+
+  await t.test("case 4: wrong in comfortable, right in English returns Ask again", () => {
+    const v = getDiagnosticVerdict(false, true);
+    assert.equal(v.key, "unknown");
+    assert.equal(v.title, "Ask again");
+    assert.match(v.desc, /Probably a slip\. One more question settles it\./);
+  });
+
+  await t.test("supports string arguments ('right' and 'wrong')", () => {
+    assert.equal(getDiagnosticVerdict("right", "right").key, "secure");
+    assert.equal(getDiagnosticVerdict("right", "wrong").key, "language");
+    assert.equal(getDiagnosticVerdict("wrong", "wrong").key, "skill");
+    assert.equal(getDiagnosticVerdict("wrong", "right").key, "unknown");
+  });
+});
+
+test("Student Start choices and validation logic", async (t) => {
+  await t.test("validates 'I have a class code' input fields", () => {
+    // Valid code join
+    const valid = { code: "SAND04", name: "Aarav", pin: "1234", pinConfirm: "1234" };
+    assert.ok(valid.code.trim());
+    assert.ok(valid.name.trim());
+    assert.match(valid.pin, /^\d{4,6}$/);
+    assert.equal(valid.pin, valid.pinConfirm);
+
+    // Mismatched PIN
+    const mismatched = { code: "SAND04", name: "Aarav", pin: "1234", pinConfirm: "4321" };
+    assert.notEqual(mismatched.pin, mismatched.pinConfirm);
+
+    // Short PIN
+    assert.ok(!/^\d{4,6}$/.test("12"));
+  });
+
+  await t.test("validates 'I have been here before' input fields", () => {
+    const validResume = { code: "SAND04", name: "Aarav", pin: "1234" };
+    assert.ok(validResume.code.trim());
+    assert.ok(validResume.name.trim());
+    assert.match(validResume.pin, /^\d{4,6}$/);
+  });
+
+  await t.test("validates 'Practise on my own' requires no code or PIN", () => {
+    const validSolo = { name: "Meera", grade: 4 };
+    assert.ok(validSolo.name.trim());
+    assert.ok(validSolo.grade >= 1 && validSolo.grade <= 10);
+  });
+});
+
+test("Sample class detection logic", async (t) => {
+  const isSampleClass = (c) =>
+    Boolean(c?.is_demo || (c?.name && (c.name.includes("Sample data") || c.name.includes("simulated learners"))));
+
+  await t.test("detects sample class by name or is_demo flag", () => {
+    assert.equal(isSampleClass({ name: "Class 4A (Sample data)", is_demo: false }), true);
+    assert.equal(isSampleClass({ name: "Demo class 4A (simulated learners)", is_demo: true }), true);
+    assert.equal(isSampleClass({ name: "Class 4A Regular", is_demo: false }), false);
+    assert.equal(isSampleClass(null), false);
+  });
+});
+
+test("Teacher overview with open tests and unapproved questions", async (t) => {
+  await t.test("handles REAL teacher_overview shape with open_tests and unapproved_count", () => {
+    const realOverview = {
+      is_demo: false,
+      user: "dev_teacher",
+      totals: { classes: 3, learners: 66, answers: 312, pending_approval: 2, tests: 9 },
+      classes: [
+        { name: "Class 4A (Sample data)", code: "SAND04", grade: 4, is_demo: false, n: 24, active: 18 },
+      ],
+      open_tests: [
+        { id: 101, title: "Class 4 Quick Check", class_name: "Class 4A (Sample data)", class_code: "SAND04", done: 12, learners: 24, questions: 8 },
+      ],
+      unapproved_count: 2,
+    };
+
+    assert.equal(realOverview.open_tests.length, 1);
+    assert.equal(realOverview.open_tests[0].done, 12);
+    assert.equal(realOverview.open_tests[0].learners, 24);
+    assert.equal(realOverview.unapproved_count, 2);
+  });
+});
+

@@ -10,7 +10,8 @@ from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.tokens import default_token_generator
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
-from django.db.models import Avg, Count
+from django.db import models
+from django.db.models import Avg, Count, Q
 from django.http import Http404, JsonResponse, StreamingHttpResponse
 from django.utils import timezone
 from django.utils.encoding import force_bytes
@@ -301,7 +302,31 @@ def teacher_overview(request):
                               "answers": counts.get(L.pk, 0)})
     attention.sort(key=lambda a: (-a["score"], a["name"]))
     books_map = dict(Book.objects.filter(classroom__in=classes).values("classroom_id").annotate(c=Count("id")).values_list("classroom_id", "c"))
-    pending_map = dict(Item.objects.filter(classroom__in=classes, approved=False).values("classroom_id").annotate(c=Count("id")).values_list("classroom_id", "c"))
+    pending_map = dict(
+        Item.objects.filter(source=Item.BOOK, approved=False).filter(
+            models.Q(classroom__in=classes) | models.Q(chapter__book__classroom__in=classes)
+        ).values("classroom_id").annotate(c=Count("id")).values_list("classroom_id", "c")
+    )
+    unapproved_count = Item.objects.filter(source=Item.BOOK, approved=False).filter(
+        models.Q(classroom__in=classes) | models.Q(chapter__book__classroom__in=classes)
+    ).distinct().count()
+
+    open_tests_list = []
+    for t in Test.objects.filter(classroom__in=classes, open=True).select_related("classroom").order_by("-created"):
+        done = t.attempts.filter(submitted__isnull=False).values("learner").distinct().count()
+        n_learners = t.classroom.learners.count()
+        open_tests_list.append({
+            "id": t.pk,
+            "title": t.title,
+            "class_name": t.classroom.name,
+            "class_code": t.classroom.code,
+            "grade": t.classroom.grade,
+            "done": done,
+            "learners": n_learners,
+            "questions": len(t.blueprint),
+            "created": timezone.localtime(t.created).strftime("%d %b %Y") if t.created else "",
+        })
+
     cls = []
     for c in classes:
         pc = per_class[c.pk]
@@ -318,8 +343,10 @@ def teacher_overview(request):
                    "not_started": sum(1 for L in learners if L.pk not in last_seen),
                    "books": Book.objects.filter(classroom__in=classes).count(),
                    "tests": Test.objects.filter(classroom__in=classes).count(),
-                   "pending_approval": Item.objects.filter(classroom__in=classes, approved=False).count()},
+                   "pending_approval": unapproved_count},
         "classes": cls, "attention": attention[:10], "attention_total": len(attention),
+        "open_tests": open_tests_list,
+        "unapproved_count": unapproved_count,
         "daily": _day_counts(answers),
         "distribution": [{"skill": subject_name(s), "parts": [
             {"label": lab, "text": LABEL_TEXT[lab], "n": dist[s].get(lab, 0)}

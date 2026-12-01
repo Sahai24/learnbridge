@@ -98,9 +98,14 @@ edited one by one in `/admin/`.
 | **Super admin** | `/manage` (**Administration**) | Platform totals and activity, teacher accounts (switch off or on), item-bank analytics that flag unclear Hindi or Kannada wording, learner list with delete (for data-removal requests), CSV export of all answers (learners as numbers only), and teacher feedback. |
 
 A student only appears on a teacher's page once they are **in that teacher's class**: they type the class code when starting,
-or later on their dashboard. (Note that sample simulated classes `DEMO01` and `DEMO07` belong to `demo_teacher` and are only created
-by running `python manage.py seed_demo` by hand, with no web UI sign-in for that account; dev login's teacher is a separate account
-with an empty "Dev class".)
+or later on their dashboard.
+
+**Sample and demo data (`seed_demo`).**
+* `python manage.py seed_demo`: Creates `demo_teacher` with read-only sample classes `DEMO01` (Class 4) and `DEMO07` (Class 7).
+* `python manage.py seed_demo --sandbox`: Builds a full, writable sample school for `dev_teacher` across Classes 4, 6 and 7 (20–28 students each). Activity is spread realistically across the last six weeks (school and evening hours, weekdays mostly) so charts, streaks and last-active metrics reflect real usage. Each class has two finished tests and one open test; Class 4 includes an uploaded textbook (`maths-class-4.pdf`) with sample handwritten questions for review. Requires `DEBUG=1` and `dev_teacher` to have an unusable password.
+* `python manage.py seed_demo --reset`: Safely resets only the classes created by this command, never touching other classes or accounts.
+* `python manage.py seed_demo --small`: Creates compact classes (4–5 students each) for fast local unit testing.
+Every sample class is visibly marked with a **Sample data** badge.
 
 **Student PINs and resuming progress.**
 * When joining with a class code (on start or from the dashboard), students choose a **4 to 6 digit PIN** (entered twice).

@@ -540,6 +540,49 @@ class AiQuestionValidationAndVerificationTests(TestCase):
             with self.assertRaises(RuntimeError):
                 rag.retrieve_passages(self.classroom, query="RAG textbook", top_k=2, mode="hybrid")
 
+    def test_chapter_generate_requests_all_three_langs_by_default(self):
+        t = self.teacher_client()
+        url = f"/api/teacher/classes/{self.classroom.code}/chapters/{self.chapter.id}/generate/"
+        with override_settings(AI_QUESTIONS=True, GEMINI_API_KEY="test-key"):
+            with mock.patch("learn.aiquestions.generate") as mock_gen:
+                mock_gen.return_value = ([], "All good")
+                r = post(t, url, {"count": 3})
+                self.assertEqual(r.status_code, 200)
+                mock_gen.assert_called_once()
+                _, kwargs = mock_gen.call_args
+                self.assertEqual(kwargs.get("langs"), ["en", "hi", "kn"])
+
+        raw_q = {
+            "topic": "maths.add", "difficulty": "medium", "passage_ids": [], "answer_index": 0,
+            "wrong_reasons": ["", "wrong", "wrong", "wrong"], "explanation": "test explanation",
+            "text": {
+                "en": "What is 10 + 20?",
+                "hi": "10 + 20 कितना होता है?",
+                "kn": "10 + 20 ಎಷ್ಟು?",
+            },
+            "options": {
+                "en": ["30", "20", "10", "40"],
+                "hi": ["30", "20", "10", "40"],
+                "kn": ["30", "20", "10", "40"],
+            },
+        }
+        captured_prompts = []
+        def fake_ask(prompt, schema=None, system=None):
+            captured_prompts.append(prompt)
+            if schema == aiquestions.VERIFY_SCHEMA:
+                return {"verifications": [{"question_index": 0, "solved_answer_index": 0}]}
+            return {"questions": [raw_q]}
+
+        with override_settings(AI_QUESTIONS=True, GEMINI_API_KEY="test-key"):
+            with mock.patch.object(aiquestions, "_ask", side_effect=fake_ask):
+                r = post(t, url, {"count": 1})
+                self.assertEqual(r.status_code, 200)
+                self.assertTrue(len(captured_prompts) > 0)
+                self.assertIn("Languages required: en, hi, kn", captured_prompts[0])
+                item = Item.objects.filter(chapter=self.chapter).order_by("-id").first()
+                self.assertIsNotNone(item)
+                self.assertEqual(item.langs(), ["en", "hi", "kn"])
+
 
 class ManagementCommandTests(TestCase):
     @classmethod

@@ -98,7 +98,12 @@ export default function TeacherTests() {
 
   useEffect(() => {
     document.title = "Tests · LearnBridge";
-  }, []);
+    if (new URLSearchParams(window.location.search).get("review") === "1" || window.location.hash === "#reviews") {
+      setTimeout(() => {
+        document.getElementById("reviews")?.scrollIntoView({ behavior: "smooth" });
+      }, 150);
+    }
+  }, [data]);
 
   const classes = data?.classes || [];
   const tests = data?.tests || [];
@@ -695,7 +700,7 @@ export default function TeacherTests() {
 
             {/* Review list of unapproved questions */}
             {unapproved.length > 0 && (
-              <div style={{ marginTop: "24px" }}>
+              <div id="reviews" style={{ marginTop: "24px" }}>
                 <h3>Questions waiting for review ({unapproved.length})</h3>
                 <p className="muted small">
                   Read and check each question before approving it for your students.
@@ -715,10 +720,11 @@ export default function TeacherTests() {
                         }}
                       >
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "8px" }}>
-                          <div>
+                          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
                             <span className="badge small">{item.topic}</span>
-                            {item.chapter_title && <span className="muted small" style={{ marginLeft: "8px" }}>Chapter: {item.chapter_title}</span>}
-                            {item.class_name && <span className="muted small" style={{ marginLeft: "8px" }}>({item.class_name})</span>}
+                            {item.source_note && <span className="badge small">{item.source_note}</span>}
+                            {item.chapter_title && <span className="muted small">Chapter: {item.chapter_title}</span>}
+                            {item.class_name && <span className="muted small">({item.class_name})</span>}
                           </div>
                           <div style={{ display: "flex", gap: "8px" }}>
                             <button

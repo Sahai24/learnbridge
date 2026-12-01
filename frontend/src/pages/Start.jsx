@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api.js";
 import { useSession } from "../App.jsx";
 import { GradeSelect } from "../components/bits.jsx";
@@ -7,50 +7,76 @@ import { GradeSelect } from "../components/bits.jsx";
 export default function Start() {
   const { session, refresh } = useSession();
   const navigate = useNavigate();
+  const location = useLocation();
 
-  // Mode: "new" or "resume"
-  const [mode, setMode] = useState("new");
+  // Mode/choice: "code", "resume", or "solo"
+  const [choice, setChoice] = useState(() => {
+    const qMode = new URLSearchParams(location.search).get("mode");
+    return qMode === "resume" ? "resume" : "code";
+  });
 
-  // New student form state
-  const [name, setName] = useState("");
-  const [code, setCode] = useState("");
-  const [grade, setGrade] = useState(4);
-  const [pin, setPin] = useState("");
-  const [pinConfirm, setPinConfirm] = useState("");
+  useEffect(() => {
+    const qMode = new URLSearchParams(location.search).get("mode");
+    if (qMode === "resume") {
+      setChoice("resume");
+    }
+  }, [location.search]);
 
-  // Resume form state
+  // Choice 1: "I have a class code"
+  const [codeName, setCodeName] = useState("");
+  const [codeValue, setCodeValue] = useState("");
+  const [codePin, setCodePin] = useState("");
+  const [codePinConfirm, setCodePinConfirm] = useState("");
+
+  // Choice 2: "I have been here before"
   const [resumeCode, setResumeCode] = useState("");
   const [resumeName, setResumeName] = useState("");
   const [resumePin, setResumePin] = useState("");
+
+  // Choice 3: "Practise on my own"
+  const [soloName, setSoloName] = useState("");
+  const [soloGrade, setSoloGrade] = useState(4);
 
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    document.title = mode === "resume" ? "Resume learning · LearnBridge" : "Start learning · LearnBridge";
-  }, [mode]);
+    if (choice === "resume") {
+      document.title = "Resume learning · LearnBridge";
+    } else if (choice === "solo") {
+      document.title = "Practise on your own · LearnBridge";
+    } else {
+      document.title = "Join class · LearnBridge";
+    }
+  }, [choice]);
 
-  async function beginNew(e) {
+  // Handle "I have a class code"
+  async function submitCode(e) {
     e.preventDefault();
     setError(null);
-    if (code.trim()) {
-      if (pin.length < 4 || pin.length > 6 || !/^\d+$/.test(pin)) {
-        setError("PIN must be 4 to 6 digits.");
-        return;
-      }
-      if (pin !== pinConfirm) {
-        setError("PINs do not match.");
-        return;
-      }
+    if (!codeValue.trim()) {
+      setError("Please enter your class code.");
+      return;
+    }
+    if (!codeName.trim()) {
+      setError("Please type your name.");
+      return;
+    }
+    if (codePin.length < 4 || codePin.length > 6 || !/^\d+$/.test(codePin)) {
+      setError("PIN must be 4 to 6 digits.");
+      return;
+    }
+    if (codePin !== codePinConfirm) {
+      setError("PINs do not match.");
+      return;
     }
     setBusy(true);
     try {
       await api.post("/api/learner/start/", {
-        name,
-        code,
-        grade,
-        pin: code.trim() ? pin : undefined,
-        pin_confirm: code.trim() ? pinConfirm : undefined,
+        name: codeName,
+        code: codeValue,
+        pin: codePin,
+        pin_confirm: codePinConfirm,
       });
       await refresh();
       navigate("/learn/play");
@@ -60,7 +86,8 @@ export default function Start() {
     }
   }
 
-  async function resumeStudent(e) {
+  // Handle "I have been here before"
+  async function submitResume(e) {
     e.preventDefault();
     setError(null);
     if (!resumeCode.trim() || !resumeName.trim() || !resumePin.trim()) {
@@ -86,6 +113,28 @@ export default function Start() {
     }
   }
 
+  // Handle "Practise on my own"
+  async function submitSolo(e) {
+    e.preventDefault();
+    setError(null);
+    if (!soloName.trim()) {
+      setError("Please type your name.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.post("/api/learner/start/", {
+        name: soloName,
+        grade: soloGrade,
+      });
+      await refresh();
+      navigate("/learn/play");
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+
   async function startOver() {
     await api.post("/api/learner/leave/");
     await refresh();
@@ -97,165 +146,184 @@ export default function Start() {
       {session.learner && (
         <section className="block">
           <p className="lede">Welcome back, {session.learner.name}.</p>
-          <button className="btn" onClick={() => navigate("/learn/dashboard")}>Open my dashboard</button>
-          <button className="textlink" onClick={startOver}>Not you? Start as someone new</button>
+          <div className="actions">
+            <button className="btn" onClick={() => navigate("/learn/dashboard")}>Open my dashboard</button>
+            <button className="textlink" onClick={startOver}>Not you? Start as someone new</button>
+          </div>
         </section>
       )}
+
       {!session.learner && (
         <>
-          <div className="tabs" role="tablist" style={{ marginBottom: "1.5rem" }}>
+          <p className="lede" style={{ marginBottom: "1rem" }}>How would you like to start?</p>
+
+          <div
+            className="tabs"
+            role="tablist"
+            style={{ marginBottom: "1.5rem", display: "flex", flexWrap: "wrap", gap: "6px" }}
+          >
             <button
               role="tab"
-              aria-selected={mode === "new"}
-              className={`tab ${mode === "new" ? "active" : ""}`}
-              onClick={() => { setMode("new"); setError(null); }}
+              aria-selected={choice === "code"}
+              className={`tab ${choice === "code" ? "active" : ""}`}
+              onClick={() => { setChoice("code"); setError(null); }}
               type="button"
             >
-              New student
+              I have a class code
             </button>
             <button
               role="tab"
-              aria-selected={mode === "resume"}
-              className={`tab ${mode === "resume" ? "active" : ""}`}
-              onClick={() => { setMode("resume"); setError(null); }}
+              aria-selected={choice === "resume"}
+              className={`tab ${choice === "resume" ? "active" : ""}`}
+              onClick={() => { setChoice("resume"); setError(null); }}
               type="button"
             >
               I have been here before
             </button>
+            <button
+              role="tab"
+              aria-selected={choice === "solo"}
+              className={`tab ${choice === "solo" ? "active" : ""}`}
+              onClick={() => { setChoice("solo"); setError(null); }}
+              type="button"
+            >
+              Practise on my own
+            </button>
           </div>
 
-          {mode === "new" ? (
-            <form onSubmit={beginNew} className="form">
-              <label htmlFor="name">Your first name</label>
+          {/* CHOICE 1: I have a class code */}
+          {choice === "code" && (
+            <form onSubmit={submitCode} className="form">
+              <label htmlFor="code-val">Class code</label>
               <input
-                id="name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                maxLength={60}
+                id="code-val"
+                value={codeValue}
+                onChange={(e) => setCodeValue(e.target.value.toUpperCase())}
+                maxLength={8}
                 autoComplete="off"
+                placeholder="Ask your teacher (e.g. 4B12XY)"
                 required
               />
 
-              <label htmlFor="grade">Your class</label>
-              <GradeSelect id="grade" value={grade} onChange={setGrade} grades={session.grades} />
-              <p className="muted small">
-                {code.trim()
-                  ? "Your teacher's class code sets your class for you."
-                  : "Pick the class you are in. Questions fit that class."}
-              </p>
-
-              <label htmlFor="code">Class code <span className="muted">(from your teacher, optional)</span></label>
+              <label htmlFor="code-name">Your first name</label>
               <input
-                id="code"
-                value={code}
-                onChange={(e) => setCode(e.target.value.toUpperCase())}
-                maxLength={8}
+                id="code-name"
+                value={codeName}
+                onChange={(e) => setCodeName(e.target.value)}
+                maxLength={60}
                 autoComplete="off"
-                placeholder="Ask your teacher"
+                placeholder="e.g. Aarav"
+                required
               />
 
-              {code.trim() && (
-                <>
-                  <label htmlFor="pin">Choose a 4–6 digit PIN</label>
-                  <input
-                    id="pin"
-                    type="password"
-                    inputMode="numeric"
-                    maxLength={6}
-                    value={pin}
-                    onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-                    placeholder="4 to 6 numbers"
-                    autoComplete="new-password"
-                    required
-                  />
+              <label htmlFor="code-pin">Choose a 4–6 digit PIN</label>
+              <input
+                id="code-pin"
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                value={codePin}
+                onChange={(e) => setCodePin(e.target.value.replace(/\D/g, ""))}
+                placeholder="4 to 6 numbers"
+                autoComplete="new-password"
+                required
+              />
 
-                  <label htmlFor="pin-confirm">Confirm your PIN</label>
-                  <input
-                    id="pin-confirm"
-                    type="password"
-                    inputMode="numeric"
-                    maxLength={6}
-                    value={pinConfirm}
-                    onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, ""))}
-                    placeholder="Type the same PIN again"
-                    autoComplete="new-password"
-                    required
-                  />
-                  <p className="muted small">
-                    Your PIN protects your work so you can safely sign in again later.
-                  </p>
-                </>
-              )}
-
+              <label htmlFor="code-pin-confirm">Confirm your PIN</label>
+              <input
+                id="code-pin-confirm"
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                value={codePinConfirm}
+                onChange={(e) => setCodePinConfirm(e.target.value.replace(/\D/g, ""))}
+                placeholder="Type the same PIN again"
+                autoComplete="new-password"
+                required
+              />
               <p className="muted small">
-                With a class code your teacher can see your progress. You can also join a class later from your dashboard. Use your first name only.
-              </p>
-              <p className="muted small">
-                We store only your first name and practice answers. See our <Link to="/privacy">Privacy Policy</Link>.
+                Your PIN protects your work so you can safely sign in again later.
               </p>
 
               {error && <p className="error" role="alert">{error}</p>}
 
-              <button className="btn" disabled={busy || !name.trim() || (code.trim() && (pin.length < 4 || pinConfirm.length < 4))}>
-                {busy ? "Starting..." : "Start"}
+              <button className="btn" disabled={busy}>
+                {busy ? "Joining..." : "Join class and start"}
               </button>
-
-              <p className="muted small" style={{ marginTop: "1rem" }}>
-                Been here before with a class code?{" "}
-                <button type="button" className="textlink" onClick={() => { setMode("resume"); setError(null); }}>
-                  I have been here before
-                </button>
-              </p>
             </form>
-          ) : (
-            <form onSubmit={resumeStudent} className="form">
-              <label htmlFor="resume-code">Class code <span className="muted">(from your teacher)</span></label>
+          )}
+
+          {/* CHOICE 2: I have been here before */}
+          {choice === "resume" && (
+            <form onSubmit={submitResume} className="form">
+              <label htmlFor="res-code">Class code</label>
               <input
-                id="resume-code"
+                id="res-code"
                 value={resumeCode}
                 onChange={(e) => setResumeCode(e.target.value.toUpperCase())}
                 maxLength={8}
                 autoComplete="off"
-                placeholder="e.g. CLASS4"
+                placeholder="Your class code"
                 required
               />
 
-              <label htmlFor="resume-name">Your first name</label>
+              <label htmlFor="res-name">Your first name</label>
               <input
-                id="resume-name"
+                id="res-name"
                 value={resumeName}
                 onChange={(e) => setResumeName(e.target.value)}
                 maxLength={60}
                 autoComplete="off"
-                placeholder="First name you used before"
+                placeholder="The name you used before"
                 required
               />
 
-              <label htmlFor="resume-pin">Your PIN <span className="muted">(4–6 digits)</span></label>
+              <label htmlFor="res-pin">Your 4–6 digit PIN</label>
               <input
-                id="resume-pin"
+                id="res-pin"
                 type="password"
                 inputMode="numeric"
                 maxLength={6}
                 value={resumePin}
                 onChange={(e) => setResumePin(e.target.value.replace(/\D/g, ""))}
-                placeholder="Your 4 to 6 digit PIN"
+                placeholder="Your secret PIN"
                 autoComplete="current-password"
                 required
               />
 
               {error && <p className="error" role="alert">{error}</p>}
 
-              <button className="btn" disabled={busy || !resumeCode.trim() || !resumeName.trim() || resumePin.length < 4}>
-                {busy ? "Signing in..." : "Resume my work"}
+              <button className="btn" disabled={busy}>
+                {busy ? "Checking..." : "Resume learning"}
               </button>
+            </form>
+          )}
 
-              <p className="muted small" style={{ marginTop: "1rem" }}>
-                Starting fresh or studying on your own?{" "}
-                <button type="button" className="textlink" onClick={() => { setMode("new"); setError(null); }}>
-                  New student
-                </button>
+          {/* CHOICE 3: Practise on my own */}
+          {choice === "solo" && (
+            <form onSubmit={submitSolo} className="form">
+              <label htmlFor="solo-name">Your first name</label>
+              <input
+                id="solo-name"
+                value={soloName}
+                onChange={(e) => setSoloName(e.target.value)}
+                maxLength={60}
+                autoComplete="off"
+                placeholder="e.g. Meera"
+                required
+              />
+
+              <label htmlFor="solo-grade">Your school class</label>
+              <GradeSelect id="solo-grade" value={soloGrade} onChange={setSoloGrade} grades={session.grades} />
+              <p className="muted small">
+                Pick the class you are in. Questions will fit that class.
               </p>
+
+              {error && <p className="error" role="alert">{error}</p>}
+
+              <button className="btn" disabled={busy}>
+                {busy ? "Starting..." : "Start practising"}
+              </button>
             </form>
           )}
         </>

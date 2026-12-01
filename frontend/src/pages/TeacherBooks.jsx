@@ -157,8 +157,11 @@ export default function TeacherBooks() {
                 <li key={c.code}>
                   <div>
                     <b className="skillname">
-                      <Link to={`/teacher/class/${c.code}/books`}>{c.name}</Link>
+                      <Link to={`/teacher/class/${c.code}?tab=textbooks`}>{c.name}</Link>
                     </b>
+                    {(c.is_demo || c.name.includes("Sample data") || c.name.includes("simulated learners")) && (
+                      <span className="badge small" style={{ marginLeft: "8px" }}>Sample data</span>
+                    )}
                     <p className="muted">
                       Class {c.grade} · Code <b className="code">{c.code}</b> ·{" "}
                       <b>{bookList.length}</b> {bookList.length === 1 ? "textbook" : "textbooks"}
@@ -171,11 +174,11 @@ export default function TeacherBooks() {
                   </div>
                   <div className="actions" style={{ margin: 0 }}>
                     {!isDemo && (
-                      <Link className="btn small quiet" to={`/teacher/class/${c.code}/books#upload`}>
+                      <Link className="btn small quiet" to={`/teacher/class/${c.code}?tab=textbooks`}>
                         Upload textbook
                       </Link>
                     )}
-                    <Link className="btn small quiet" to={`/teacher/class/${c.code}/books`}>
+                    <Link className="btn small quiet" to={`/teacher/class/${c.code}?tab=textbooks`}>
                       Open
                     </Link>
                   </div>

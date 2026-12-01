@@ -8,8 +8,12 @@ import Panel from "../components/Panel.jsx";
 import NextStepCard from "../components/NextStepCard.jsx";
 import { getTeacherNextStep } from "../nextStep.js";
 
+function isSampleClass(c) {
+  return c?.is_demo || (c?.name && (c.name.includes("Sample data") || c.name.includes("simulated learners")));
+}
+
 export default function TeacherHome() {
-  const { data, error, loading, updated, reload } = useFetch("/api/teacher/overview/", { every: 20000 });
+  const { data, error, loading, reload } = useFetch("/api/teacher/overview/", { every: 20000 });
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [grade, setGrade] = useState(4);
@@ -32,22 +36,21 @@ export default function TeacherHome() {
     try {
       const r = await api.post("/api/teacher/classes/", { name, grade });
       window.dispatchEvent(new CustomEvent("lb:class-created"));
-      navigate(`/teacher/class/${r.code}`);
+      navigate(`/teacher/class/${r.code}?created=1`);
     } catch (err) {
       setFormError(err.message);
     }
   }
 
-  const classes = data?.classes || [];
-  const primaryClass = classes[0];
-  const multipleClasses = classes.length > 1;
+  const openTests = data?.open_tests || [];
+  const unapprovedCount = data?.unapproved_count ?? (data?.totals?.pending_approval || 0);
 
   return (
     <main id="main" className="page">
       <PageHead
         kicker="Dashboard"
         title="Teacher dashboard"
-        lede={data ? `Signed in as ${data.user}. Updates by itself every few seconds${updated ? `; last at ${updated}` : ""}.` : "Overview of your classes and learners."}
+        lede={data ? `Signed in as ${data.user}.` : "Overview of your classes and learners."}
         actions={
           data && !data.is_demo ? (
             <button
@@ -81,20 +84,9 @@ export default function TeacherHome() {
             }}
           />
 
-          <Panel kicker="Key metrics" title="At a glance">
-            <Kpis items={[
-              { value: data.totals.classes, label: data.totals.classes === 1 ? "class" : "classes" },
-              { value: data.totals.learners, label: "learners" },
-              { value: data.totals.active_week, label: "active this week" },
-              { value: data.totals.not_started, label: "not started yet" },
-              { value: data.totals.answers, label: "answers so far" },
-            ]} />
-          </Panel>
-
-          <Panel kicker="Classes" title="Your classes">
-            {!data.is_demo && showNewClass && (
-              <form id="new-class-form" onSubmit={create} className="form" style={{ marginBottom: "20px" }}>
-                <h3>New class</h3>
+          {!data.is_demo && showNewClass && (
+            <Panel kicker="New" title="Create a class">
+              <form id="new-class-form" onSubmit={create} className="form" style={{ marginBottom: "10px" }}>
                 <label htmlFor="n">Name</label>
                 <input id="n" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="4 B, morning batch" required />
                 <label htmlFor="g">School class (1 to 10)</label>
@@ -108,36 +100,11 @@ export default function TeacherHome() {
                   )}
                 </div>
               </form>
-            )}
+            </Panel>
+          )}
 
-            {data.classes.length === 0 ? (
-              <p className="lede">No classes yet. Create one above, then give its code to your learners.</p>
-            ) : (
-              <ul className="rows tall">
-                {data.classes.map((c) => (
-                  <li key={c.code}>
-                    <div>
-                      <b className="skillname"><Link to={`/teacher/class/${c.code}`}>{c.name}</Link></b>
-                      <p className="muted">
-                        Class {c.grade} · {c.n} {c.n === 1 ? "learner" : "learners"} · {c.active} active this week · code <b className="code">{c.code}</b>
-                        {c.is_demo ? " · simulated learners" : ""}
-                      </p>
-                      <p className="classgaps">
-                        {c.secure_pct !== null && <span><b>{c.secure_pct}%</b> of skills secure</span>}
-                        {c.gaps.skill > 0 && <GapTag label="skill" text={`${c.gaps.skill} skill`} />}
-                        {c.gaps.language > 0 && <GapTag label="language" text={`${c.gaps.language} language`} />}
-                        {c.gaps.both > 0 && <GapTag label="both" text={`${c.gaps.both} both`} />}
-                      </p>
-                    </div>
-                    <Link className="btn quiet small" to={`/teacher/class/${c.code}`}>Open</Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {data.is_demo && <p className="muted">You are looking at the demo account. It can't create classes.</p>}
-          </Panel>
-
-          <Panel kicker="Urgent" title="Needs your attention" aside={data.attention_total === 0 ? "Nobody flagged" : `${data.attention_total} learners flagged`}>
+          {/* 1. Who needs help */}
+          <Panel kicker="Urgent" title="Who needs help" aside={data.attention_total === 0 ? "Nobody flagged" : `${data.attention_total} learners flagged`}>
             {data.attention.length === 0 ? (
               <p className="muted">When a learner shows a skill or language gap, they will appear here with what to do.</p>
             ) : (
@@ -154,6 +121,93 @@ export default function TeacherHome() {
                 ))}
               </ul>
             )}
+          </Panel>
+
+          {/* 2. Open tests and how many have taken them */}
+          <Panel kicker="Assessments" title="Open tests" aside={openTests.length === 0 ? "None open" : `${openTests.length} open`}>
+            {openTests.length === 0 ? (
+              <p className="muted">No class tests are currently open. You can set a test anytime from any class page.</p>
+            ) : (
+              <ul className="rows tall">
+                {openTests.map((t) => (
+                  <li key={t.id}>
+                    <div>
+                      <b><Link to={`/teacher/class/${t.class_code}?tab=tests`}>{t.title}</Link></b>
+                      <p className="muted small">
+                        Class {t.grade} ({t.class_name}) · {t.questions} questions · created {t.created}
+                      </p>
+                      <p style={{ marginTop: "4px" }}>
+                        <b>{t.done} of {t.learners}</b> {t.learners === 1 ? "student" : "students"} completed
+                      </p>
+                    </div>
+                    <Link className="btn small quiet" to={`/teacher/class/${t.class_code}?tab=tests`}>
+                      Open test
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+
+          {/* 3. Questions waiting */}
+          <Panel kicker="Review" title="Questions waiting for approval" aside={unapprovedCount === 0 ? "0 waiting" : `${unapprovedCount} waiting`}>
+            {unapprovedCount === 0 ? (
+              <p className="muted">No questions are waiting for review. Questions generated from textbooks or curriculum will appear here for your approval.</p>
+            ) : (
+              <div>
+                <p className="lede">
+                  <b>{unapprovedCount}</b> {unapprovedCount === 1 ? "question is" : "questions are"} waiting for your check before students see them.
+                </p>
+                <div className="actions" style={{ marginTop: "12px" }}>
+                  <Link className="btn" to="/teacher/tests?review=1">
+                    Review questions ({unapprovedCount})
+                  </Link>
+                </div>
+              </div>
+            )}
+          </Panel>
+
+          <Panel kicker="Classes" title="Your classes">
+            {data.classes.length === 0 ? (
+              <p className="lede">No classes yet. Create one above, then give its code to your learners.</p>
+            ) : (
+              <ul className="rows tall">
+                {data.classes.map((c) => {
+                  const isSample = isSampleClass(c);
+                  return (
+                    <li key={c.code}>
+                      <div>
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                          <b className="skillname"><Link to={`/teacher/class/${c.code}`}>{c.name}</Link></b>
+                          {isSample && <span className="badge small">Sample data</span>}
+                        </div>
+                        <p className="muted">
+                          Class {c.grade} · {c.n} {c.n === 1 ? "learner" : "learners"} · {c.active} active this week · code <b className="code">{c.code}</b>
+                        </p>
+                        <p className="classgaps">
+                          {c.secure_pct !== null && <span><b>{c.secure_pct}%</b> of skills secure</span>}
+                          {c.gaps.skill > 0 && <GapTag label="skill" text={`${c.gaps.skill} skill`} />}
+                          {c.gaps.language > 0 && <GapTag label="language" text={`${c.gaps.language} language`} />}
+                          {c.gaps.both > 0 && <GapTag label="both" text={`${c.gaps.both} both`} />}
+                        </p>
+                      </div>
+                      <Link className="btn quiet small" to={`/teacher/class/${c.code}`}>Open</Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {data.is_demo && <p className="muted" style={{ marginTop: "12px" }}>You are looking at the demo account. It can't create classes.</p>}
+          </Panel>
+
+          <Panel kicker="Key metrics" title="At a glance">
+            <Kpis items={[
+              { value: data.totals.classes, label: data.totals.classes === 1 ? "class" : "classes" },
+              { value: data.totals.learners, label: "learners" },
+              { value: data.totals.active_week, label: "active this week" },
+              { value: data.totals.not_started, label: "not started yet" },
+              { value: data.totals.answers, label: "answers so far" },
+            ]} />
           </Panel>
 
           <Panel kicker="Trends" title="Activity" aside="Last 14 days">

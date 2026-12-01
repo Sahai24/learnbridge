@@ -780,12 +780,8 @@ def auth_dev(request):
             user = User(username="dev_teacher")
             user.set_unusable_password()
             user.save()
-        dev_class = Classroom.objects.filter(teacher=user, name="Dev class").first()
-        if not dev_class:
+        if not user.classrooms.exists():
             Classroom.objects.create(teacher=user, name="Dev class", grade=4)
-        elif dev_class.grade != 4:
-            dev_class.grade = 4
-            dev_class.save()
         login(request, user)
         return JsonResponse({"ok": True})
 
@@ -814,16 +810,20 @@ def auth_dev(request):
             teacher = User(username="dev_teacher")
             teacher.set_unusable_password()
             teacher.save()
-        dev_class = Classroom.objects.filter(teacher=teacher, name="Dev class").first()
-        if not dev_class:
-            dev_class = Classroom.objects.create(teacher=teacher, name="Dev class", grade=4)
-        elif dev_class.grade != 4:
-            dev_class.grade = 4
-            dev_class.save()
 
-        learner = Learner.objects.filter(classroom=dev_class, name="Dev student").first()
+        # The default dev student is a sandbox student with real history
+        learner = Learner.objects.filter(classroom__teacher=teacher, responses__isnull=False).distinct().order_by("id").first()
         if not learner:
-            learner = services.start_learner("Dev student", classroom=dev_class)
+            dev_class = Classroom.objects.filter(teacher=teacher, name="Dev class").first()
+            if not dev_class:
+                dev_class = Classroom.objects.create(teacher=teacher, name="Dev class", grade=4)
+            elif dev_class.grade != 4:
+                dev_class.grade = 4
+                dev_class.save()
+
+            learner = Learner.objects.filter(classroom=dev_class, name="Dev student").first()
+            if not learner:
+                learner = services.start_learner("Dev student", classroom=dev_class)
         request.session["learner_id"] = learner.pk
         return JsonResponse({"ok": True})
 

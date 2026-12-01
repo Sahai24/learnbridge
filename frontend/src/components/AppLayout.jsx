@@ -105,6 +105,7 @@ export default function AppLayout({ children }) {
   const navigate = useNavigate();
 
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [classes, setClasses] = useState([]);
   const [confirmingLeave, setConfirmingLeave] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -117,6 +118,9 @@ export default function AppLayout({ children }) {
   const menuBtnRef = useRef(null);
   const closeBtnRef = useRef(null);
   const wasOpenRef = useRef(false);
+  const userMenuWrapRef = useRef(null);
+  const userMenuBtnRef = useRef(null);
+  const userMenuOpenRef = useRef(false);
 
   const hasLearner = !!session?.learner;
   const hasUser = !!session?.user;
@@ -205,11 +209,32 @@ export default function AppLayout({ children }) {
     return () => mql.removeEventListener("change", handleMediaChange);
   }, []);
 
-  // Close drawer on navigation
+  function closeUserMenu() {
+    userMenuOpenRef.current = false;
+    setUserMenuOpen(false);
+    setConfirmingLeave(false);
+    setLeaveError(null);
+  }
+
+  function toggleUserMenu() {
+    if (userMenuOpen) {
+      closeUserMenu();
+    } else {
+      userMenuOpenRef.current = true;
+      setUserMenuOpen(true);
+    }
+  }
+
+  // Close drawer and user menu on navigation
   useEffect(() => {
     setDrawerOpen(false);
-    setConfirmingLeave(false);
+    closeUserMenu();
   }, [location.pathname, location.search, location.hash]);
+
+  // Close user menu on role change
+  useEffect(() => {
+    closeUserMenu();
+  }, [activeRole]);
 
   // Handle drawer open/close focus and Escape key
   useEffect(() => {
@@ -218,17 +243,48 @@ export default function AppLayout({ children }) {
       closeBtnRef.current?.focus();
       const onKeyDown = (e) => {
         if (e.key === "Escape") {
+          if (userMenuOpenRef.current) return;
           e.preventDefault();
           setDrawerOpen(false);
         }
       };
       window.addEventListener("keydown", onKeyDown);
       return () => window.removeEventListener("keydown", onKeyDown);
-    } else if (wasOpenRef.current) {
-      wasOpenRef.current = false;
-      menuBtnRef.current?.focus();
+    } else {
+      closeUserMenu();
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false;
+        menuBtnRef.current?.focus();
+      }
     }
   }, [drawerOpen]);
+
+  // Close user menu on outside click and Escape (returning focus to trigger)
+  useEffect(() => {
+    userMenuOpenRef.current = userMenuOpen;
+    if (!userMenuOpen) return;
+
+    const onMouseDown = (e) => {
+      if (userMenuWrapRef.current && !userMenuWrapRef.current.contains(e.target)) {
+        closeUserMenu();
+      }
+    };
+
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeUserMenu();
+        userMenuBtnRef.current?.focus();
+      }
+    };
+
+    document.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [userMenuOpen]);
 
   async function logout() {
     setClasses([]);
@@ -242,7 +298,7 @@ export default function AppLayout({ children }) {
     setLeaveError(null);
     try {
       await api.post("/api/learner/leave/");
-      setConfirmingLeave(false);
+      closeUserMenu();
       await refresh();
       navigate("/learn");
     } catch (err) {
@@ -445,53 +501,6 @@ export default function AppLayout({ children }) {
                   </Link>
                 </div>
               )}
-
-              <div className="sidebar-actions">
-                {confirmingLeave ? (
-                  <div className="sidebar-confirm" role="group" aria-label="Confirm switch student">
-                    <p className="sidebar-confirm-text">Switch student?</p>
-                    <div className="sidebar-confirm-btns">
-                      <button type="button" className="btn small" disabled={leaving} onClick={leaveStudent}>
-                        Yes
-                      </button>
-                      <button
-                        type="button"
-                        className="btn small quiet"
-                        disabled={leaving}
-                        onClick={() => {
-                          setConfirmingLeave(false);
-                          setLeaveError(null);
-                        }}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                    {leaveError && (
-                      <span className="error small" role="alert">
-                        {leaveError}
-                      </span>
-                    )}
-                  </div>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      className="linklike sidebar-action-btn"
-                      onClick={() => {
-                        setConfirmingLeave(true);
-                        setLeaveError(null);
-                      }}
-                    >
-                      Switch student
-                    </button>
-                    {leaveError && (
-                      <span className="error small" role="alert">
-                        {leaveError}
-                      </span>
-                    )}
-                  </>
-                )}
-              </div>
             </div>
           )}
 
@@ -619,12 +628,6 @@ export default function AppLayout({ children }) {
                   </Link>
                 </div>
               )}
-
-              <div className="sidebar-actions">
-                <button type="button" className="linklike sidebar-action-btn" onClick={logout}>
-                  Log out
-                </button>
-              </div>
             </div>
           )}
 
@@ -709,37 +712,116 @@ export default function AppLayout({ children }) {
                   </Link>
                 </div>
               )}
-
-              <div className="sidebar-actions">
-                <button type="button" className="linklike sidebar-action-btn" onClick={logout}>
-                  Log out
-                </button>
-              </div>
             </div>
           )}
         </nav>
 
-        {/* User profile & identity card in sidebar bottom */}
-        <div className="sidebar-user-box">
-          <div className="user-avatar" aria-hidden="true">
-            {activeRole === "student"
-              ? (session?.learner?.name?.[0]?.toUpperCase() || "S")
-              : (session?.user?.username?.[0]?.toUpperCase() || "U")}
-          </div>
-          <div className="user-details">
-            <span className="user-name">
-              {activeRole === "student" ? session?.learner?.name : session?.user?.username}
-            </span>
-            <span className="user-role-badge">
+        {/* User profile & identity menu in sidebar bottom */}
+        <div className="sidebar-user-wrap" ref={userMenuWrapRef}>
+          {userMenuOpen && (
+            <div id="sidebar-user-menu" className="sidebar-user-menu">
+              {activeRole === "student" ? (
+                confirmingLeave ? (
+                  <div className="sidebar-confirm" role="group" aria-label="Confirm switch student">
+                    <p className="sidebar-confirm-text">Switch student?</p>
+                    <div className="sidebar-confirm-btns">
+                      <button type="button" className="btn small" disabled={leaving} onClick={leaveStudent}>
+                        Yes
+                      </button>
+                      <button
+                        type="button"
+                        className="btn small quiet"
+                        disabled={leaving}
+                        onClick={() => {
+                          setConfirmingLeave(false);
+                          setLeaveError(null);
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                    {leaveError && (
+                      <span className="error small sidebar-user-menu-error" role="alert">
+                        {leaveError}
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="sidebar-user-menu-item"
+                      onClick={() => {
+                        setConfirmingLeave(true);
+                        setLeaveError(null);
+                      }}
+                    >
+                      Switch student
+                    </button>
+                    {leaveError && (
+                      <span className="error small sidebar-user-menu-error" role="alert">
+                        {leaveError}
+                      </span>
+                    )}
+                  </>
+                )
+              ) : (
+                <button
+                  type="button"
+                  className="sidebar-user-menu-item"
+                  onClick={() => {
+                    closeUserMenu();
+                    logout();
+                  }}
+                >
+                  Log out
+                </button>
+              )}
+            </div>
+          )}
+
+          <button
+            ref={userMenuBtnRef}
+            type="button"
+            className="sidebar-user-box"
+            aria-expanded={userMenuOpen}
+            aria-controls="sidebar-user-menu"
+            onClick={toggleUserMenu}
+          >
+            <span className="user-avatar" aria-hidden="true">
               {activeRole === "student"
-                ? `Student · Class ${session?.learner?.grade}`
-                : isAdmin
-                ? "Admin"
-                : session?.user?.is_demo
-                ? "Demo teacher"
-                : "Teacher"}
+                ? (session?.learner?.name?.[0]?.toUpperCase() || "S")
+                : (session?.user?.username?.[0]?.toUpperCase() || "U")}
             </span>
-          </div>
+            <span className="user-details">
+              <span className="user-name">
+                {activeRole === "student" ? session?.learner?.name : session?.user?.username}
+              </span>
+              <span className="user-role-badge">
+                {activeRole === "student"
+                  ? `Student · Class ${session?.learner?.grade}`
+                  : isAdmin
+                  ? "Admin"
+                  : session?.user?.is_demo
+                  ? "Demo teacher"
+                  : "Teacher"}
+              </span>
+            </span>
+            <svg
+              className="user-chevron"
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <polyline points="4 10 8 6 12 10" />
+            </svg>
+          </button>
         </div>
       </aside>
 

@@ -181,10 +181,10 @@ export default function App() {
               <Route path="/teacher/tests" element={<RequireTeacher><TeacherTests /></RequireTeacher>} />
               <Route path="/teacher/books" element={<RequireTeacher><TeacherBooks /></RequireTeacher>} />
               <Route path="/teacher/class/:code" element={<RequireTeacher><ClassView /></RequireTeacher>} />
-              <Route path="/teacher/class/:code/report" element={<RequireTeacher><Report /></RequireTeacher>} />
+              <Route path="/teacher/class/:code/report" element={<RequireTeacher><ClassView initialTab="report" /></RequireTeacher>} />
               <Route path="/teacher/class/:code/learner/:id" element={<RequireTeacher><LearnerView /></RequireTeacher>} />
               <Route path="/learn/test/:id" element={<TakeTest />} />
-              <Route path="/teacher/class/:code/books" element={<RequireTeacher><ClassBooks /></RequireTeacher>} />
+              <Route path="/teacher/class/:code/books" element={<RequireTeacher><ClassView initialTab="textbooks" /></RequireTeacher>} />
               <Route path="/teacher/class/:code/test/:id" element={<RequireTeacher><TestResults /></RequireTeacher>} />
               <Route path="/teacher/class/:code/learner/:id/report" element={<RequireTeacher><StudentReport /></RequireTeacher>} />
               <Route path="/research" element={<Research />} />
