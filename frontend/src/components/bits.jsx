@@ -97,8 +97,21 @@ export function useFetch(url, { every } = {}) {
   return { ...state, reload: () => setTick((t) => t + 1) };
 }
 
-export function Loading() {
-  return <p className="muted" role="status">Loading</p>;
+export function Loading({ lines = 3, label = "Loading" } = {}) {
+  return (
+    <div className="skeleton-wrap" role="status" aria-busy="true" aria-label={label}>
+      <span className="sr-only">{label}</span>
+      <div className="skeleton-card">
+        {Array.from({ length: lines }).map((_, i) => (
+          <div
+            key={i}
+            className="skeleton-line"
+            style={{ width: i === 0 ? "45%" : i === lines - 1 ? "65%" : "92%" }}
+          />
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export function ErrorNote({ error, onRetry }) {

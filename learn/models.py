@@ -41,6 +41,7 @@ class Item(models.Model):
     source = models.CharField(max_length=10, default=BANK, db_index=True)   # fixed bank, made on demand, or from an ebook
     meta = models.JSONField(default=dict, blank=True)    # template, mistake code per choice, explanations
     chapter = models.ForeignKey("Chapter", null=True, blank=True, on_delete=models.SET_NULL, related_name="items")
+    classroom = models.ForeignKey(Classroom, null=True, blank=True, on_delete=models.CASCADE, related_name="items")
     approved = models.BooleanField(default=True)         # AI-written book questions wait for the teacher
 
     class Meta:
@@ -64,6 +65,7 @@ class Learner(models.Model):
     classroom = models.ForeignKey(Classroom, null=True, blank=True, on_delete=models.CASCADE, related_name="learners")
     grade = models.PositiveSmallIntegerField(default=4, choices=GRADE_CHOICES)
     subject = models.CharField(max_length=16, default="maths")            # the subject being studied now
+    pin_hash = models.CharField(max_length=128, null=True, blank=True)
     created = models.DateTimeField(auto_now_add=True)
     state = models.JSONField(default=dict)          # engine LearnerState (skills from every subject, shared languages)
     labels = models.JSONField(default=dict)         # latest gap label for every skill met so far
@@ -141,6 +143,23 @@ class Chapter(models.Model):
         return f"{self.book.title}: {self.title}"
 
 
+class BookChunk(models.Model):
+    chapter = models.ForeignKey(Chapter, on_delete=models.CASCADE, related_name="chunks")
+    order = models.PositiveIntegerField()
+    text = models.TextField()
+    embedding = models.JSONField(null=True, blank=True)
+    embed_model = models.CharField(max_length=64, blank=True, default="")
+
+    class Meta:
+        ordering = ["chapter", "order"]
+        indexes = [
+            models.Index(fields=["chapter", "order"]),
+        ]
+
+    def __str__(self):
+        return f"{self.chapter.title} [chunk {self.order}]"
+
+
 class Test(models.Model):
     """A class test or self test. The blueprint (topic and difficulty of each question) is the same for everyone;
     the questions themselves are made fresh for each student."""
@@ -181,3 +200,27 @@ class Attempt(models.Model):
 
     class Meta:
         ordering = ["started", "id"]
+
+
+class RateLimitRecord(models.Model):
+    """Database-backed attempt tracker for rate limiting and brute force protection."""
+    key_hash = models.CharField(max_length=64, db_index=True)
+    scope = models.CharField(max_length=32, db_index=True)
+    account_hash = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    failures = models.PositiveIntegerField(default=0)
+    first_failure = models.DateTimeField(null=True, blank=True)
+    locked_until = models.DateTimeField(null=True, blank=True, db_index=True)
+    updated = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["key_hash", "scope"], name="unique_ratelimit_key_scope"),
+        ]
+        indexes = [
+            models.Index(fields=["key_hash", "scope"]),
+            models.Index(fields=["account_hash"]),
+            models.Index(fields=["locked_until"]),
+        ]
+
+    def __str__(self):
+        return f"{self.scope}:{self.key_hash[:8]}"

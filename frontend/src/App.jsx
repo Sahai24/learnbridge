@@ -1,12 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api } from "./api.js";
 import AppLayout from "./components/AppLayout.jsx";
+import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import Home from "./pages/Home.jsx";
 import Start from "./pages/Start.jsx";
 import Play from "./pages/Play.jsx";
 import Summary from "./pages/Summary.jsx";
-import { TeacherLogin, TeacherRegister } from "./pages/TeacherAuth.jsx";
+import Privacy from "./pages/Privacy.jsx";
+import { TeacherLogin, TeacherRegister, TeacherForgot, TeacherReset } from "./pages/TeacherAuth.jsx";
+import { AccountPage } from "./pages/Account.jsx";
 import TeacherHome from "./pages/TeacherHome.jsx";
 import TeacherBooks from "./pages/TeacherBooks.jsx";
 import TeacherTests from "./pages/TeacherTests.jsx";
@@ -99,7 +102,13 @@ function Footer({ devAllowed }) {
       onMouseDown={(e) => armed && e.detail > 1 && e.preventDefault()}
       onClick={onClick}
     >
-      A student project. The Hindi and Kannada wording is a draft until native speakers have reviewed it.
+      <span>
+        A student project. The Hindi and Kannada wording is a draft until native speakers have reviewed it.
+        {" · "}
+        <Link to="/privacy" style={{ color: "inherit", textDecoration: "underline" }} onClick={(e) => e.stopPropagation()}>
+          Privacy
+        </Link>
+      </span>
     </footer>
   );
 }
@@ -117,6 +126,7 @@ function NotFound() {
 }
 
 export default function App() {
+  const location = useLocation();
   const [session, setSession] = useState(null);
   const [failed, setFailed] = useState(false);
 
@@ -148,36 +158,44 @@ export default function App() {
   if (!session) return <div className="boot" aria-label="Loading" />;
 
   return (
-    <SessionContext.Provider value={{ session, refresh }}>
-      <ScrollTop />
-      <DevShortcut allowed={session.dev_login} />
-      <AppLayout>
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/learn" element={<Start />} />
-          <Route path="/learn/play" element={<Play />} />
-          <Route path="/learn/summary" element={<Summary />} />
-          <Route path="/learn/dashboard" element={<Dashboard />} />
-          <Route path="/manage" element={<RequireAdmin><AdminDashboard /></RequireAdmin>} />
-          <Route path="/teacher/login" element={<TeacherLogin />} />
-          <Route path="/teacher/register" element={<TeacherRegister />} />
-          <Route path="/teacher" element={<RequireTeacher><TeacherHome /></RequireTeacher>} />
-          <Route path="/teacher/tests" element={<RequireTeacher><TeacherTests /></RequireTeacher>} />
-          <Route path="/teacher/books" element={<RequireTeacher><TeacherBooks /></RequireTeacher>} />
-          <Route path="/teacher/class/:code" element={<RequireTeacher><ClassView /></RequireTeacher>} />
-          <Route path="/teacher/class/:code/report" element={<RequireTeacher><Report /></RequireTeacher>} />
-          <Route path="/teacher/class/:code/learner/:id" element={<RequireTeacher><LearnerView /></RequireTeacher>} />
-          <Route path="/learn/test/:id" element={<TakeTest />} />
-          <Route path="/teacher/class/:code/books" element={<RequireTeacher><ClassBooks /></RequireTeacher>} />
-          <Route path="/teacher/class/:code/test/:id" element={<RequireTeacher><TestResults /></RequireTeacher>} />
-          <Route path="/teacher/class/:code/learner/:id/report" element={<RequireTeacher><StudentReport /></RequireTeacher>} />
-          <Route path="/research" element={<Research />} />
-          <Route path="/feedback" element={<Feedback />} />
-          <Route path="/dev" element={session.dev_login ? <DevLogin /> : <NotFound />} />
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-        <Footer devAllowed={session.dev_login} />
-      </AppLayout>
-    </SessionContext.Provider>
+    <ErrorBoundary>
+      <SessionContext.Provider value={{ session, refresh }}>
+        <ScrollTop />
+        <DevShortcut allowed={session.dev_login} />
+        <AppLayout>
+          <ErrorBoundary resetKey={location.pathname}>
+            <Routes>
+              <Route path="/" element={<Home />} />
+              <Route path="/learn" element={<Start />} />
+              <Route path="/learn/play" element={<Play />} />
+              <Route path="/learn/summary" element={<Summary />} />
+              <Route path="/learn/dashboard" element={<Dashboard />} />
+              <Route path="/privacy" element={<Privacy />} />
+              <Route path="/manage" element={<RequireAdmin><AdminDashboard /></RequireAdmin>} />
+              <Route path="/teacher/login" element={<TeacherLogin />} />
+              <Route path="/teacher/register" element={<TeacherRegister />} />
+              <Route path="/teacher/forgot" element={<TeacherForgot />} />
+              <Route path="/teacher/reset" element={<TeacherReset />} />
+              <Route path="/account" element={<RequireTeacher><AccountPage /></RequireTeacher>} />
+              <Route path="/teacher" element={<RequireTeacher><TeacherHome /></RequireTeacher>} />
+              <Route path="/teacher/tests" element={<RequireTeacher><TeacherTests /></RequireTeacher>} />
+              <Route path="/teacher/books" element={<RequireTeacher><TeacherBooks /></RequireTeacher>} />
+              <Route path="/teacher/class/:code" element={<RequireTeacher><ClassView /></RequireTeacher>} />
+              <Route path="/teacher/class/:code/report" element={<RequireTeacher><ClassView initialTab="report" /></RequireTeacher>} />
+              <Route path="/teacher/class/:code/learner/:id" element={<RequireTeacher><LearnerView /></RequireTeacher>} />
+              <Route path="/learn/test/:id" element={<TakeTest />} />
+              <Route path="/teacher/class/:code/books" element={<RequireTeacher><ClassView initialTab="textbooks" /></RequireTeacher>} />
+              <Route path="/teacher/class/:code/test/:id" element={<RequireTeacher><TestResults /></RequireTeacher>} />
+              <Route path="/teacher/class/:code/learner/:id/report" element={<RequireTeacher><StudentReport /></RequireTeacher>} />
+              <Route path="/research" element={<Research />} />
+              <Route path="/feedback" element={<Feedback />} />
+              <Route path="/dev" element={session.dev_login ? <DevLogin /> : <NotFound />} />
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </ErrorBoundary>
+          <Footer devAllowed={session.dev_login} />
+        </AppLayout>
+      </SessionContext.Provider>
+    </ErrorBoundary>
   );
 }

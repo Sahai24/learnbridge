@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api.js";
 import { useSession } from "../App.jsx";
+import ThemeToggle from "./ThemeToggle.jsx";
 
 export function Logo() {
   return (
@@ -185,6 +186,7 @@ export default function Nav() {
               <NavLink to="/research">How well it works</NavLink>
             </>
           )}
+          <ThemeToggle />
         </nav>
       </header>
     </>

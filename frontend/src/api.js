@@ -10,22 +10,43 @@ export class ApiError extends Error {
   }
 }
 
-async function request(method, url, data) {
-  const upload = data instanceof FormData;    // the browser sets the content type for file uploads
-  const res = await fetch(url, {
-    method,
-    credentials: "same-origin",
-    headers: { ...(upload ? {} : { "Content-Type": "application/json" }), "X-CSRFToken": csrf() },
-    body: data === undefined || upload ? data : JSON.stringify(data),
-  });
-  let json = {};
-  try {
-    json = await res.json();
-  } catch (e) {
-    /* empty body */
+let activeCount = 0;
+
+function notifyStart() {
+  activeCount++;
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("lb:api-start", { detail: { activeCount } }));
   }
-  if (!res.ok) throw new ApiError(json.error || "Something went wrong. Try again.", res.status);
-  return json;
+}
+
+function notifyFinish() {
+  activeCount = Math.max(0, activeCount - 1);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("lb:api-finish", { detail: { activeCount } }));
+  }
+}
+
+async function request(method, url, data) {
+  notifyStart();
+  try {
+    const upload = data instanceof FormData;    // the browser sets the content type for file uploads
+    const res = await fetch(url, {
+      method,
+      credentials: "same-origin",
+      headers: { ...(upload ? {} : { "Content-Type": "application/json" }), "X-CSRFToken": csrf() },
+      body: data === undefined || upload ? data : JSON.stringify(data),
+    });
+    let json = {};
+    try {
+      json = await res.json();
+    } catch (e) {
+      /* empty body */
+    }
+    if (!res.ok) throw new ApiError(json.error || "Something went wrong. Try again.", res.status);
+    return json;
+  } finally {
+    notifyFinish();
+  }
 }
 
 export const api = {

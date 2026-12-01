@@ -25,6 +25,12 @@ services:
   web:
     build: .
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     depends_on:
       db:
         condition: service_healthy
@@ -43,9 +49,19 @@ services:
       # Teachers need this code to sign up. Empty switches sign-up off.
       TEACHER_CODE: ${TEACHER_CODE:-}
       SUBJECTS: ${SUBJECTS:-maths}
-      # Optional AI-written questions from uploaded books. Empty switches them off.
+      # Optional AI-written questions and RAG embeddings. Empty switches them off.
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       AI_MODEL: ${AI_MODEL:-}
+      EMBED_MODEL: ${EMBED_MODEL:-}
+      ONLINE_TTS: ${ONLINE_TTS:-1}
+      SITE_URL: ${SITE_URL:-http://localhost:8000}
+      TRUSTED_PROXY: ${TRUSTED_PROXY:-0}
+      EMAIL_HOST: ${EMAIL_HOST:-}
+      EMAIL_PORT: ${EMAIL_PORT:-587}
+      EMAIL_HOST_USER: ${EMAIL_HOST_USER:-}
+      EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
+      EMAIL_USE_TLS: ${EMAIL_USE_TLS:-1}
+      DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-}
       # Super admin for the /manage dashboard. Created on start when both are set.
       ADMIN_USERNAME: ${ADMIN_USERNAME:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}

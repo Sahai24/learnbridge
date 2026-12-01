@@ -3,6 +3,8 @@ import { useSearchParams } from "react-router-dom";
 import { api } from "../api.js";
 import { ErrorNote, Loading, useFetch } from "../components/bits.jsx";
 import { DayBars, HBars, Kpis, LabelStack } from "../components/charts.jsx";
+import PageHead from "../components/PageHead.jsx";
+import Panel from "../components/Panel.jsx";
 
 const TABS = [
   ["overview", "Overview"],
@@ -68,11 +70,17 @@ function Teachers() {
   const { data, error, loading, reload } = useFetch("/api/admin/users/");
   const [err, setErr] = useState(null);
   const [newUsername, setNewUsername] = useState("");
+  const [newEmail, setNewEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [addBusy, setAddBusy] = useState(false);
   const [addErr, setAddErr] = useState(null);
   const [addSuccess, setAddSuccess] = useState(null);
+
+  const [resetLinkData, setResetLinkData] = useState(null);
+  const [resetLinkErr, setResetLinkErr] = useState(null);
+  const [resetLinkBusy, setResetLinkBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   async function handleAddTeacher(e) {
     e.preventDefault();
@@ -86,11 +94,13 @@ function Teachers() {
     try {
       const res = await api.post("/api/admin/users/", {
         username: newUsername,
+        email: newEmail.trim() || undefined,
         password: newPassword,
       });
       const createdName = res.user?.username || newUsername;
       setAddSuccess(`Teacher account "${createdName}" created. Give the teacher their password privately.`);
       setNewUsername("");
+      setNewEmail("");
       setNewPassword("");
       setConfirmPassword("");
       reload();
@@ -111,6 +121,32 @@ function Teachers() {
     }
   }
 
+  async function handleCreateResetLink(u) {
+    setResetLinkErr(null);
+    setResetLinkData(null);
+    setCopied(false);
+    setResetLinkBusy(true);
+    try {
+      const res = await api.post(`/api/admin/users/${u.id}/reset-link/`);
+      setResetLinkData({ username: u.username, link: res.link });
+    } catch (e) {
+      setResetLinkErr(e.message || "Failed to create reset link");
+    } finally {
+      setResetLinkBusy(false);
+    }
+  }
+
+  async function copyLink() {
+    if (!resetLinkData?.link) return;
+    try {
+      await navigator.clipboard.writeText(resetLinkData.link);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 3000);
+    } catch {
+      // ignore
+    }
+  }
+
   if (loading) return <Loading />;
   if (error) return <ErrorNote error={error} onRetry={reload} />;
 
@@ -128,6 +164,14 @@ function Teachers() {
           onChange={(e) => setNewUsername(e.target.value)}
           autoComplete="username"
           required
+        />
+        <label htmlFor="te">Email <span className="muted">(optional, for password reset)</span></label>
+        <input
+          id="te"
+          type="email"
+          value={newEmail}
+          onChange={(e) => setNewEmail(e.target.value)}
+          autoComplete="email"
         />
         <label htmlFor="tp">Password <span className="muted">(at least 8 characters)</span></label>
         <input
@@ -155,19 +199,78 @@ function Teachers() {
       <h2>Accounts</h2>
       <p className="muted">Switch a teacher off to block their login. Their classes and learners stay.</p>
       {err && <p className="error" role="alert">{err}</p>}
+
+      {resetLinkData && (
+        <div className="reset-link-box notice" role="status" style={{ margin: "1rem 0", padding: "1rem", border: "1px solid var(--border)", borderRadius: "6px" }}>
+          <p style={{ margin: "0 0 0.5rem" }}>
+            <strong>Password reset link for {resetLinkData.username}:</strong>
+          </p>
+          <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
+            <input
+              type="text"
+              readOnly
+              value={resetLinkData.link}
+              style={{ flex: 1, minWidth: 260, padding: "0.4rem 0.6rem", fontFamily: "monospace", fontSize: "0.85rem" }}
+              onFocus={(e) => e.target.select()}
+            />
+            <button type="button" className="btn small" onClick={copyLink}>
+              {copied ? "Copied!" : "Copy link"}
+            </button>
+            <button type="button" className="btn quiet small" onClick={() => setResetLinkData(null)}>
+              Dismiss
+            </button>
+          </div>
+          <p className="muted" style={{ margin: "0.5rem 0 0", fontSize: "0.85rem" }}>
+            This link is valid for 1 hour. Share it with the teacher privately. It will not be shown again.
+          </p>
+        </div>
+      )}
+      {resetLinkErr && <p className="error" role="alert">{resetLinkErr}</p>}
+
       <div className="scroll">
         <table className="plain">
-          <thead><tr><th>Username</th><th>Role</th><th>Classes</th><th>Learners</th><th>Last login</th><th>Status</th><th /></tr></thead>
+          <thead>
+            <tr>
+              <th>Username</th>
+              <th>Email</th>
+              <th>Role</th>
+              <th>Classes</th>
+              <th>Learners</th>
+              <th>Last login</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
           <tbody>
             {data.users.map((u) => (
               <tr key={u.id}>
                 <td><b>{u.username}</b></td>
+                <td>{u.email || <span className="muted">—</span>}</td>
                 <td>{u.is_admin ? "Administrator" : u.is_demo ? "Demo account" : "Teacher"}</td>
                 <td>{u.classes}</td>
                 <td>{u.learners}</td>
                 <td className="muted">{u.last_login}</td>
                 <td>{u.active ? "Active" : "Switched off"}</td>
-                <td>{!u.is_admin && <button className="btn quiet small" onClick={() => toggle(u)}>{u.active ? "Switch off" : "Switch on"}</button>}</td>
+                <td>
+                  <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                    {!u.is_admin && (
+                      <button className="btn quiet small" onClick={() => toggle(u)}>
+                        {u.active ? "Switch off" : "Switch on"}
+                      </button>
+                    )}
+                    {!u.is_admin && !u.is_demo && u.id !== data.you && u.active && (
+                      <button
+                        type="button"
+                        className="btn quiet small"
+                        disabled={resetLinkBusy}
+                        onClick={() => handleCreateResetLink(u)}
+                        title="Create a one-time 1-hour password reset link"
+                      >
+                        Create reset link
+                      </button>
+                    )}
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -231,16 +334,59 @@ function Items() {
 function Learners() {
   const { data, error, loading, reload } = useFetch("/api/admin/learners/");
   const [err, setErr] = useState(null);
-  async function remove(l) {
-    if (!window.confirm(`Delete ${l.name} and all their answers? This cannot be undone.`)) return;
+  const [deletingLearner, setDeletingLearner] = useState(null);
+  const [confirmName, setConfirmName] = useState("");
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
+  const [pinLearner, setPinLearner] = useState(null);
+  const [adminPin, setAdminPin] = useState("");
+  const [pinBusy, setPinBusy] = useState(false);
+  const [pinMsg, setPinMsg] = useState(null);
+
+  async function executeSetPin(e) {
+    if (e) e.preventDefault();
+    if (!pinLearner) return;
     setErr(null);
+    setPinMsg(null);
+    if (adminPin.length < 4 || adminPin.length > 6 || !/^\d+$/.test(adminPin)) {
+      setErr("PIN must be 4 to 6 digits.");
+      return;
+    }
+    setPinBusy(true);
     try {
-      await api.post(`/api/admin/learners/${l.id}/delete/`);
+      await api.post(`/api/admin/learners/${pinLearner.id}/pin/`, { pin: adminPin });
+      setPinMsg(`PIN updated for ${pinLearner.name} and lockout cleared.`);
+      setPinLearner(null);
+      setAdminPin("");
       reload();
     } catch (e) {
       setErr(e.message);
+    } finally {
+      setPinBusy(false);
     }
   }
+
+  async function executeDelete(e) {
+    if (e) e.preventDefault();
+    if (!deletingLearner) return;
+    setErr(null);
+    if (confirmName.trim().toLowerCase() !== deletingLearner.name.trim().toLowerCase()) {
+      setErr(`Name did not match. Type "${deletingLearner.name}" exactly to delete.`);
+      return;
+    }
+    setDeleteBusy(true);
+    try {
+      await api.post(`/api/admin/learners/${deletingLearner.id}/delete/`, { confirm_name: confirmName });
+      setDeletingLearner(null);
+      setConfirmName("");
+      reload();
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
   return (
     <>
       <section className="band">
@@ -254,6 +400,82 @@ function Learners() {
           {data ? `Newest ${data.learners.length} of ${data.total}. ` : ""}
           Learners without a class can't be seen by any teacher. Delete a learner to remove a child's data on request.
         </p>
+
+        {deletingLearner && (
+          <div className="band tight deletion-confirm-box" role="region" aria-label="Confirm learner deletion">
+            <p className="deletion-title">
+              Permanently delete learner &ldquo;{deletingLearner.name}&rdquo; and all their answers?
+            </p>
+            <p className="small muted" style={{ margin: "0 0 0.75rem" }}>
+              This action cannot be undone. To confirm, type <strong>{deletingLearner.name}</strong> below:
+            </p>
+            <form onSubmit={executeDelete} style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+              <label htmlFor="admin-confirm-del-name" className="sr-only">Confirm student name to delete</label>
+              <input
+                id="admin-confirm-del-name"
+                type="text"
+                value={confirmName}
+                onChange={(e) => setConfirmName(e.target.value)}
+                placeholder={`Type "${deletingLearner.name}"`}
+                style={{ maxWidth: "260px" }}
+                autoFocus
+                required
+              />
+              <button
+                className="btn btn-danger"
+                disabled={deleteBusy || confirmName.trim().toLowerCase() !== deletingLearner.name.trim().toLowerCase()}
+              >
+                {deleteBusy ? "Deleting..." : "Delete permanently"}
+              </button>
+              <button
+                className="btn outline"
+                type="button"
+                onClick={() => { setDeletingLearner(null); setConfirmName(""); setErr(null); }}
+              >
+                Cancel
+              </button>
+            </form>
+          </div>
+        )}
+
+        {pinLearner && (
+          <div className="band tight" role="region" aria-label="Set student PIN" style={{ marginBottom: "1.5rem" }}>
+            <p style={{ fontWeight: 650, margin: "0 0 0.5rem" }}>
+              Set new PIN for learner &ldquo;{pinLearner.name}&rdquo;
+            </p>
+            <p className="small muted" style={{ margin: "0 0 0.75rem" }}>
+              Enter a 4 to 6 digit PIN. Saving will set the PIN and clear any rate limit locks.
+            </p>
+            <form onSubmit={executeSetPin} style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+              <label htmlFor="admin-set-pin" className="sr-only">New 4–6 digit PIN</label>
+              <input
+                id="admin-set-pin"
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                value={adminPin}
+                onChange={(e) => setAdminPin(e.target.value.replace(/\D/g, ""))}
+                placeholder="New 4–6 digit PIN"
+                style={{ maxWidth: "200px" }}
+                autoFocus
+                required
+              />
+              <button className="btn" disabled={pinBusy || adminPin.length < 4}>
+                {pinBusy ? "Saving..." : "Save PIN"}
+              </button>
+              <button
+                className="btn outline"
+                type="button"
+                onClick={() => { setPinLearner(null); setAdminPin(""); setErr(null); }}
+              >
+                Cancel
+              </button>
+            </form>
+          </div>
+        )}
+
+        {pinMsg && <p className="success" role="status">{pinMsg}</p>}
+
         {loading && <Loading />}
         {error && <ErrorNote error={error} onRetry={reload} />}
         {err && <p className="error" role="alert">{err}</p>}
@@ -268,7 +490,27 @@ function Learners() {
                     <td>{l.class ? `${l.class} (${l.code})` : <span className="gap gap-unknown">No class</span>}</td>
                     <td>Class {l.grade}</td>
                     <td>{l.answers}</td><td className="muted">{l.last}</td>
-                    <td><button className="btn quiet small" onClick={() => remove(l)}>Delete</button></td>
+                    <td>
+                      <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+                        <button
+                          className="btn quiet small"
+                          type="button"
+                          onClick={() => { setPinLearner(l); setAdminPin(""); setErr(null); setPinMsg(null); }}
+                        >
+                          Reset PIN
+                        </button>
+                        <a className="btn quiet small" href={`/api/admin/learners/${l.id}/export/`} download>
+                          Export JSON
+                        </a>
+                        <button
+                          className="btn quiet small btn-delete-quiet"
+                          type="button"
+                          onClick={() => { setDeletingLearner(l); setConfirmName(""); setErr(null); }}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -318,7 +560,11 @@ export default function AdminDashboard() {
 
   return (
     <main id="main" className="page">
-      <h1>Site administration</h1>
+      <PageHead
+        kicker="System"
+        title="Site administration"
+        lede="Platform oversight, teachers, item bank and learner diagnostics."
+      />
       <div className="tabs" role="tablist" aria-label="Sections">
         {TABS.map(([k, name]) => (
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{name}</button>

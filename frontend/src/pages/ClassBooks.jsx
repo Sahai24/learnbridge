@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { api } from "../api.js";
 import { ErrorNote, Loading, useFetch } from "../components/bits.jsx";
-import ClassHeader from "../components/ClassHeader.jsx";
+import PageHead from "../components/PageHead.jsx";
+import Panel from "../components/Panel.jsx";
+import { validateBookUpload } from "../missingFields.js";
 
 function Upload({ base, data, onDone }) {
   const [file, setFile] = useState(null);
@@ -10,8 +12,14 @@ function Upload({ base, data, onDone }) {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
+  const validation = validateBookUpload({ file, title });
+
   async function send(e) {
     e.preventDefault();
+    if (!validation.valid) {
+      document.getElementById("bf")?.focus();
+      return;
+    }
     const form = e.target;
     setBusy(true);
     setError(null);
@@ -30,6 +38,13 @@ function Upload({ base, data, onDone }) {
     setBusy(false);
   }
 
+  const handleUploadClick = (e) => {
+    if (!validation.valid) {
+      e.preventDefault();
+      document.getElementById("bf")?.focus();
+    }
+  };
+
   return (
     <form id="upload" onSubmit={send} className="form">
       <h3>Upload a textbook</h3>
@@ -39,7 +54,14 @@ function Upload({ base, data, onDone }) {
       <label htmlFor="bt">Title <span className="muted">(optional)</span></label>
       <input id="bt" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder="Maths textbook, Class 4" />
       {error && <p className="error" role="alert">{error}</p>}
-      <button className="btn" disabled={!file || busy}>{busy ? "Reading the book" : "Upload"}</button>
+      <div className="action-row" style={{ marginTop: "12px", display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+        <button className="btn" type="submit" onClick={handleUploadClick}>
+          {busy ? "Reading the book..." : "Upload"}
+        </button>
+        {!validation.valid && (
+          <span className="small error" role="alert">{validation.missing}</span>
+        )}
+      </div>
     </form>
   );
 }
@@ -203,6 +225,23 @@ function NewTest({ base, data, onDone }) {
     setBusy(false);
   }
 
+  const testValidation = !title.trim()
+    ? { valid: false, missing: "Enter a test name" }
+    : !chapters.length && !topics.length
+    ? { valid: false, missing: "Select at least one chapter or topic" }
+    : { valid: true, missing: null };
+
+  const handleTestClick = (e) => {
+    if (!testValidation.valid) {
+      e.preventDefault();
+      if (!title.trim()) {
+        document.getElementById("tt")?.focus();
+      } else {
+        document.getElementById("et")?.scrollIntoView({ behavior: "smooth" });
+      }
+    }
+  };
+
   return (
     <form onSubmit={create} className="selfstudy">
       <div className="field-row">
@@ -243,7 +282,14 @@ function NewTest({ base, data, onDone }) {
       )}
       <p className="muted small">Every student gets the same topics at the same difficulty, with their own questions.</p>
       {error && <p className="error" role="alert">{error}</p>}
-      <button className="btn" disabled={busy || !title.trim() || (!chapters.length && !topics.length)}>Give this test to the class</button>
+      <div className="action-row" style={{ marginTop: "12px", display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+        <button className="btn" type="submit" onClick={handleTestClick}>
+          {busy ? "Giving test..." : "Give this test to the class"}
+        </button>
+        {!testValidation.valid && (
+          <span className="small error" role="alert">{testValidation.missing}</span>
+        )}
+      </div>
     </form>
   );
 }
@@ -301,36 +347,37 @@ export default function ClassBooks() {
       {error && <ErrorNote error={error} onRetry={reload} />}
       {data && (
         <>
-          <ClassHeader classInfo={data.class} currentPage="Books and tests" />
-          <h1>Books and tests</h1>
-          <p className="muted">{data.class.name} · Class {data.class.grade}</p>
-          {data.class.is_demo && <p className="notice">The demo account can only look. Create your own teacher account to upload books and set tests.</p>}
+          <PageHead
+            kicker={`Class ${data.class.grade} · ${data.class.code}`}
+            title={`Books and tests: ${data.class.name}`}
+            lede={data.class.is_demo ? "Demo account (read-only)." : "Class textbooks, chapters and topic-based tests."}
+          />
 
-          <section className="band two">
-            <div>
-              <h2>Books</h2>
-              <p className="muted">Upload the class textbook. It is split into chapters and each chapter is matched to maths topics. Correct the ticks if a match is wrong.</p>
-              {!data.class.is_demo && <Upload base={base} data={data} onDone={reload} />}
-            </div>
-            <div>
-              {data.books.length === 0 && <p className="muted">No books yet.</p>}
-              {failed && <p className="error" role="alert">{failed}</p>}
-              {data.books.map((b) => (
-                <div key={b.id} className="book">
-                  <div className="head-row">
-                    <h3>{b.title} <span className="muted small">added {b.added}</span></h3>
-                    {!data.class.is_demo && <button className="textlink small" onClick={() => removeBook(b)}>Remove book</button>}
+          <Panel kicker="Curriculum" title="Books">
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "24px" }}>
+              <div>
+                <p className="muted">Upload the class textbook. It is split into chapters and each chapter is matched to maths topics. Correct the ticks if a match is wrong.</p>
+                {!data.class.is_demo && <Upload base={base} data={data} onDone={reload} />}
+              </div>
+              <div>
+                {data.books.length === 0 && <p className="muted">No books yet.</p>}
+                {failed && <p className="error" role="alert">{failed}</p>}
+                {data.books.map((b) => (
+                  <div key={b.id} className="book">
+                    <div className="head-row">
+                      <h3>{b.title} <span className="muted small">added {b.added}</span></h3>
+                      {!data.class.is_demo && <button className="textlink small" onClick={() => removeBook(b)}>Remove book</button>}
+                    </div>
+                    <ul className="chapters">
+                      {b.chapters.map((c) => <Chapter key={c.id} base={base} chapter={c} data={data} onChange={reload} />)}
+                    </ul>
                   </div>
-                  <ul className="chapters">
-                    {b.chapters.map((c) => <Chapter key={c.id} base={base} chapter={c} data={data} onChange={reload} />)}
-                  </ul>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
-          </section>
+          </Panel>
 
-          <section className="band" id="tests">
-            <h2>Tests</h2>
+          <Panel kicker="Assessments" title="Tests" id="tests">
             {data.tests.length === 0 ? (
               <p className="muted">No tests yet. Set one below.</p>
             ) : (
@@ -346,16 +393,13 @@ export default function ClassBooks() {
                 ))}
               </ul>
             )}
-          </section>
+          </Panel>
 
           {!data.class.is_demo && (
-            <section className="band two" id="new-test">
-              <div>
-                <h2>Set a test</h2>
-                <p className="muted">Choose chapters or topics. Students find the test on their dashboard.</p>
-              </div>
+            <Panel kicker="New test" title="Set a test" id="new-test">
+              <p className="muted" style={{ marginBottom: "14px" }}>Choose chapters or topics. Students find the test on their dashboard.</p>
               <NewTest base={base} data={data} onDone={reload} />
-            </section>
+            </Panel>
           )}
         </>
       )}

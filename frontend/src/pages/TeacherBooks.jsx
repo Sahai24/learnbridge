@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api.js";
 import { ErrorNote, Loading, useFetch } from "../components/bits.jsx";
+import PageHead from "../components/PageHead.jsx";
+import Panel from "../components/Panel.jsx";
 
 export default function TeacherBooks() {
   const { data: classesData, error: classesError, loading: classesLoading, reload: reloadClasses } =
@@ -72,46 +74,38 @@ export default function TeacherBooks() {
 
   return (
     <main id="main" className="page">
-      <div className="head-row">
-        <div>
-          <h1>Textbooks</h1>
-          <p className="muted">
-            Upload class textbooks to generate questions and tests matched to your curriculum.
-          </p>
-        </div>
-      </div>
+      <PageHead
+        kicker="Curriculum"
+        title="Textbooks"
+        lede="Upload class textbooks to generate questions and tests matched to your curriculum."
+      />
 
       {isLoading && <Loading />}
       {classesError && <ErrorNote error={classesError} onRetry={reloadAll} />}
       {!classesError && booksError && <ErrorNote error={{ message: booksError }} onRetry={reloadAll} />}
 
       {!isLoading && !classesError && !booksError && classesData && classes.length === 0 && (
-        <section className="band">
+        <Panel kicker="Getting started" title="No classes yet">
           <p className="lede">You don't have any classes yet.</p>
           <p className="muted">
             Textbooks belong to a class so their chapters and questions match what that class is studying.
           </p>
-          <div className="actions">
+          <div className="actions" style={{ marginTop: "16px" }}>
             <Link className="btn" to="/teacher">Create a class first</Link>
           </div>
-        </section>
+        </Panel>
       )}
 
       {!isLoading && !classesError && !booksError && classesData && classes.length === 1 && (
-        <section className="band">
+        <Panel kicker={`Class ${classes[0].grade}`} title={classes[0].name} aside={`Code: ${classes[0].code}`}>
           {isDemo && (
             <p className="notice" style={{ marginBottom: "20px" }}>
               Uploading is not available on the demo account because it is shared and read-only. Create your own teacher account to upload textbooks.
             </p>
           )}
 
-          <div className="card-callout" style={{ padding: "24px", background: "var(--white)", borderRadius: "8px", border: "1.5px solid var(--line)" }}>
-            <h2>{classes[0].name}</h2>
-            <p className="muted">
-              Class {classes[0].grade} · Code <b className="code">{classes[0].code}</b>
-            </p>
-
-            <p style={{ margin: "14px 0" }}>
+          <div style={{ padding: "8px 0" }}>
+            <p style={{ margin: "0 0 14px" }}>
               <b>{booksByCode[classes[0].code]?.length || 0}</b>{" "}
               {booksByCode[classes[0].code]?.length === 1 ? "textbook uploaded" : "textbooks uploaded"}
             </p>
@@ -145,11 +139,11 @@ export default function TeacherBooks() {
               </Link>
             </div>
           </div>
-        </section>
+        </Panel>
       )}
 
       {!isLoading && !classesError && !booksError && classesData && classes.length > 1 && (
-        <section className="band">
+        <Panel kicker="All classes" title="Class textbooks">
           {isDemo && (
             <p className="notice" style={{ marginBottom: "20px" }}>
               Uploading is not available on the demo account because it is shared and read-only. Create your own teacher account to upload textbooks.
@@ -163,8 +157,11 @@ export default function TeacherBooks() {
                 <li key={c.code}>
                   <div>
                     <b className="skillname">
-                      <Link to={`/teacher/class/${c.code}/books`}>{c.name}</Link>
+                      <Link to={`/teacher/class/${c.code}?tab=textbooks`}>{c.name}</Link>
                     </b>
+                    {(c.is_demo || c.name.includes("Sample data") || c.name.includes("simulated learners")) && (
+                      <span className="badge small" style={{ marginLeft: "8px" }}>Sample data</span>
+                    )}
                     <p className="muted">
                       Class {c.grade} · Code <b className="code">{c.code}</b> ·{" "}
                       <b>{bookList.length}</b> {bookList.length === 1 ? "textbook" : "textbooks"}
@@ -177,11 +174,11 @@ export default function TeacherBooks() {
                   </div>
                   <div className="actions" style={{ margin: 0 }}>
                     {!isDemo && (
-                      <Link className="btn small quiet" to={`/teacher/class/${c.code}/books#upload`}>
+                      <Link className="btn small quiet" to={`/teacher/class/${c.code}?tab=textbooks`}>
                         Upload textbook
                       </Link>
                     )}
-                    <Link className="btn small quiet" to={`/teacher/class/${c.code}/books`}>
+                    <Link className="btn small quiet" to={`/teacher/class/${c.code}?tab=textbooks`}>
                       Open
                     </Link>
                   </div>
@@ -189,7 +186,7 @@ export default function TeacherBooks() {
               );
             })}
           </ul>
-        </section>
+        </Panel>
       )}
     </main>
   );

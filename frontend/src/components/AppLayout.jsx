@@ -3,6 +3,101 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api.js";
 import { useSession } from "../App.jsx";
 import Nav, { Logo } from "./Nav.jsx";
+import RouteProgress from "./RouteProgress.jsx";
+import ThemeToggle from "./ThemeToggle.jsx";
+import Flash from "./Flash.jsx";
+
+function getBreadcrumbs(pathname, activeRole, classes) {
+  if (activeRole === "student") {
+    const base = { label: "Home", to: "/learn/dashboard" };
+    if (pathname === "/learn/dashboard" || pathname === "/" || pathname === "/learn") {
+      return [{ label: "Home", isCurrent: true }];
+    }
+    if (pathname === "/learn/check") {
+      return [base, { label: "Quick check", isCurrent: true }];
+    }
+    if (pathname === "/learn/play") {
+      return [base, { label: "Practice", isCurrent: true }];
+    }
+    if (pathname.startsWith("/learn/test/")) {
+      return [base, { label: "Test", isCurrent: true }];
+    }
+    if (pathname === "/learn/report") {
+      return [base, { label: "Report", isCurrent: true }];
+    }
+    if (pathname === "/account") {
+      return [base, { label: "Account", isCurrent: true }];
+    }
+    return [base, { label: "Page", isCurrent: true }];
+  }
+
+  if (activeRole === "teacher") {
+    const base = { label: "Home", to: "/teacher" };
+    if (pathname === "/teacher") {
+      return [{ label: "Home", isCurrent: true }];
+    }
+    if (pathname.startsWith("/teacher/class/")) {
+      const parts = pathname.split("/").filter(Boolean);
+      const code = parts[2];
+      const cls = (classes || []).find((c) => c.code === code);
+      const className = cls?.name || `Class ${cls?.grade || code}`;
+      const sub = parts[3];
+      if (!sub) {
+        return [base, { label: className, isCurrent: true }];
+      }
+      const subLabels = {
+        report: "Report",
+        tests: "Tests",
+        books: "Textbooks",
+      };
+      if (sub === "learner") {
+        return [
+          base,
+          { label: className, to: `/teacher/class/${code}` },
+          { label: parts[5] === "report" ? "Student report" : "Student", isCurrent: true },
+        ];
+      }
+      return [
+        base,
+        { label: className, to: `/teacher/class/${code}` },
+        { label: subLabels[sub] || sub, isCurrent: true },
+      ];
+    }
+    if (pathname.startsWith("/teacher/learner/")) {
+      return [base, { label: "Student", isCurrent: true }];
+    }
+    if (pathname === "/teacher/tests") {
+      return [base, { label: "Set a test", isCurrent: true }];
+    }
+    if (pathname === "/teacher/books") {
+      return [base, { label: "Textbooks", isCurrent: true }];
+    }
+    if (pathname === "/feedback") {
+      return [base, { label: "Feedback", isCurrent: true }];
+    }
+    if (pathname === "/account") {
+      return [base, { label: "Account", isCurrent: true }];
+    }
+    return [base, { label: "Page", isCurrent: true }];
+  }
+
+  if (activeRole === "admin") {
+    const base = { label: "Administration", to: "/manage" };
+    if (pathname === "/manage") {
+      return [{ label: "Administration", isCurrent: true }];
+    }
+    if (pathname === "/account") {
+      return [base, { label: "Account", isCurrent: true }];
+    }
+    if (pathname.startsWith("/teacher")) {
+      const teacherCrumbs = getBreadcrumbs(pathname, "teacher", classes);
+      return [{ label: "Administration", to: "/manage" }, ...teacherCrumbs];
+    }
+    return [base, { label: "Page", isCurrent: true }];
+  }
+
+  return [];
+}
 
 export default function AppLayout({ children }) {
   const { session, refresh } = useSession();
@@ -10,6 +105,7 @@ export default function AppLayout({ children }) {
   const navigate = useNavigate();
 
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [classes, setClasses] = useState([]);
   const [confirmingLeave, setConfirmingLeave] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -22,6 +118,9 @@ export default function AppLayout({ children }) {
   const menuBtnRef = useRef(null);
   const closeBtnRef = useRef(null);
   const wasOpenRef = useRef(false);
+  const userMenuWrapRef = useRef(null);
+  const userMenuBtnRef = useRef(null);
+  const userMenuOpenRef = useRef(false);
 
   const hasLearner = !!session?.learner;
   const hasUser = !!session?.user;
@@ -110,11 +209,32 @@ export default function AppLayout({ children }) {
     return () => mql.removeEventListener("change", handleMediaChange);
   }, []);
 
-  // Close drawer on navigation
+  function closeUserMenu() {
+    userMenuOpenRef.current = false;
+    setUserMenuOpen(false);
+    setConfirmingLeave(false);
+    setLeaveError(null);
+  }
+
+  function toggleUserMenu() {
+    if (userMenuOpen) {
+      closeUserMenu();
+    } else {
+      userMenuOpenRef.current = true;
+      setUserMenuOpen(true);
+    }
+  }
+
+  // Close drawer and user menu on navigation
   useEffect(() => {
     setDrawerOpen(false);
-    setConfirmingLeave(false);
+    closeUserMenu();
   }, [location.pathname, location.search, location.hash]);
+
+  // Close user menu on role change
+  useEffect(() => {
+    closeUserMenu();
+  }, [activeRole]);
 
   // Handle drawer open/close focus and Escape key
   useEffect(() => {
@@ -123,17 +243,48 @@ export default function AppLayout({ children }) {
       closeBtnRef.current?.focus();
       const onKeyDown = (e) => {
         if (e.key === "Escape") {
+          if (userMenuOpenRef.current) return;
           e.preventDefault();
           setDrawerOpen(false);
         }
       };
       window.addEventListener("keydown", onKeyDown);
       return () => window.removeEventListener("keydown", onKeyDown);
-    } else if (wasOpenRef.current) {
-      wasOpenRef.current = false;
-      menuBtnRef.current?.focus();
+    } else {
+      closeUserMenu();
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false;
+        menuBtnRef.current?.focus();
+      }
     }
   }, [drawerOpen]);
+
+  // Close user menu on outside click and Escape (returning focus to trigger)
+  useEffect(() => {
+    userMenuOpenRef.current = userMenuOpen;
+    if (!userMenuOpen) return;
+
+    const onMouseDown = (e) => {
+      if (userMenuWrapRef.current && !userMenuWrapRef.current.contains(e.target)) {
+        closeUserMenu();
+      }
+    };
+
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeUserMenu();
+        userMenuBtnRef.current?.focus();
+      }
+    };
+
+    document.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [userMenuOpen]);
 
   async function logout() {
     setClasses([]);
@@ -147,7 +298,7 @@ export default function AppLayout({ children }) {
     setLeaveError(null);
     try {
       await api.post("/api/learner/leave/");
-      setConfirmingLeave(false);
+      closeUserMenu();
       await refresh();
       navigate("/learn");
     } catch (err) {
@@ -187,6 +338,7 @@ export default function AppLayout({ children }) {
       if (pathname === "/teacher") return "teacher-dashboard";
       if (pathname === "/teacher/books") return "teacher-books";
       if (pathname === "/feedback") return "teacher-feedback";
+      if (pathname === "/account") return "teacher-account";
       if (pathname === "/manage") return "teacher-admin";
 
       if (currentClassCode) {
@@ -204,6 +356,7 @@ export default function AppLayout({ children }) {
     }
 
     if (activeRole === "admin") {
+      if (pathname === "/account") return "admin-account";
       if (pathname === "/manage") {
         const params = new URLSearchParams(search);
         const tab = params.get("tab") || "overview";
@@ -217,11 +370,14 @@ export default function AppLayout({ children }) {
   }
 
   const activeKey = getActiveKey();
+  const crumbs = getBreadcrumbs(pathname, activeRole, classes);
 
   if (!isSignedIn) {
     return (
       <>
+        <RouteProgress />
         <Nav />
+        <Flash />
         {children}
       </>
     );
@@ -229,6 +385,7 @@ export default function AppLayout({ children }) {
 
   return (
     <div className="app-shell">
+      <RouteProgress />
       <a href="#main" className="skip-link">
         Skip to content
       </a>
@@ -344,53 +501,6 @@ export default function AppLayout({ children }) {
                   </Link>
                 </div>
               )}
-
-              <div className="sidebar-actions">
-                {confirmingLeave ? (
-                  <div className="sidebar-confirm" role="group" aria-label="Confirm switch student">
-                    <p className="sidebar-confirm-text">Switch student?</p>
-                    <div className="sidebar-confirm-btns">
-                      <button type="button" className="btn small" disabled={leaving} onClick={leaveStudent}>
-                        Yes
-                      </button>
-                      <button
-                        type="button"
-                        className="btn small quiet"
-                        disabled={leaving}
-                        onClick={() => {
-                          setConfirmingLeave(false);
-                          setLeaveError(null);
-                        }}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                    {leaveError && (
-                      <span className="error small" role="alert">
-                        {leaveError}
-                      </span>
-                    )}
-                  </div>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      className="linklike sidebar-action-btn"
-                      onClick={() => {
-                        setConfirmingLeave(true);
-                        setLeaveError(null);
-                      }}
-                    >
-                      Switch student
-                    </button>
-                    {leaveError && (
-                      <span className="error small" role="alert">
-                        {leaveError}
-                      </span>
-                    )}
-                  </>
-                )}
-              </div>
             </div>
           )}
 
@@ -482,6 +592,15 @@ export default function AppLayout({ children }) {
               <ul className="sidebar-list sidebar-secondary-links">
                 <li>
                   <Link
+                    to="/account"
+                    className={`sidebar-link ${activeKey === "teacher-account" ? "active" : ""}`}
+                    aria-current={activeKey === "teacher-account" ? "page" : undefined}
+                  >
+                    Account
+                  </Link>
+                </li>
+                <li>
+                  <Link
                     to="/feedback"
                     className={`sidebar-link ${activeKey === "teacher-feedback" ? "active" : ""}`}
                     aria-current={activeKey === "teacher-feedback" ? "page" : undefined}
@@ -509,12 +628,6 @@ export default function AppLayout({ children }) {
                   </Link>
                 </div>
               )}
-
-              <div className="sidebar-actions">
-                <button type="button" className="linklike sidebar-action-btn" onClick={logout}>
-                  Log out
-                </button>
-              </div>
             </div>
           )}
 
@@ -567,6 +680,15 @@ export default function AppLayout({ children }) {
                     Feedback
                   </Link>
                 </li>
+                <li>
+                  <Link
+                    to="/account"
+                    className={`sidebar-link ${activeKey === "admin-account" ? "active" : ""}`}
+                    aria-current={activeKey === "admin-account" ? "page" : undefined}
+                  >
+                    Account
+                  </Link>
+                </li>
               </ul>
 
               <div className="sidebar-classes-group">
@@ -590,37 +712,116 @@ export default function AppLayout({ children }) {
                   </Link>
                 </div>
               )}
-
-              <div className="sidebar-actions">
-                <button type="button" className="linklike sidebar-action-btn" onClick={logout}>
-                  Log out
-                </button>
-              </div>
             </div>
           )}
         </nav>
 
-        {/* User profile & identity card in sidebar bottom */}
-        <div className="sidebar-user-box">
-          <div className="user-avatar" aria-hidden="true">
-            {activeRole === "student"
-              ? (session?.learner?.name?.[0]?.toUpperCase() || "S")
-              : (session?.user?.username?.[0]?.toUpperCase() || "U")}
-          </div>
-          <div className="user-details">
-            <span className="user-name">
-              {activeRole === "student" ? session?.learner?.name : session?.user?.username}
-            </span>
-            <span className="user-role-badge">
+        {/* User profile & identity menu in sidebar bottom */}
+        <div className="sidebar-user-wrap" ref={userMenuWrapRef}>
+          {userMenuOpen && (
+            <div id="sidebar-user-menu" className="sidebar-user-menu">
+              {activeRole === "student" ? (
+                confirmingLeave ? (
+                  <div className="sidebar-confirm" role="group" aria-label="Confirm switch student">
+                    <p className="sidebar-confirm-text">Switch student?</p>
+                    <div className="sidebar-confirm-btns">
+                      <button type="button" className="btn small" disabled={leaving} onClick={leaveStudent}>
+                        Yes
+                      </button>
+                      <button
+                        type="button"
+                        className="btn small quiet"
+                        disabled={leaving}
+                        onClick={() => {
+                          setConfirmingLeave(false);
+                          setLeaveError(null);
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                    {leaveError && (
+                      <span className="error small sidebar-user-menu-error" role="alert">
+                        {leaveError}
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="sidebar-user-menu-item"
+                      onClick={() => {
+                        setConfirmingLeave(true);
+                        setLeaveError(null);
+                      }}
+                    >
+                      Switch student
+                    </button>
+                    {leaveError && (
+                      <span className="error small sidebar-user-menu-error" role="alert">
+                        {leaveError}
+                      </span>
+                    )}
+                  </>
+                )
+              ) : (
+                <button
+                  type="button"
+                  className="sidebar-user-menu-item"
+                  onClick={() => {
+                    closeUserMenu();
+                    logout();
+                  }}
+                >
+                  Log out
+                </button>
+              )}
+            </div>
+          )}
+
+          <button
+            ref={userMenuBtnRef}
+            type="button"
+            className="sidebar-user-box"
+            aria-expanded={userMenuOpen}
+            aria-controls="sidebar-user-menu"
+            onClick={toggleUserMenu}
+          >
+            <span className="user-avatar" aria-hidden="true">
               {activeRole === "student"
-                ? `Student · Class ${session?.learner?.grade}`
-                : isAdmin
-                ? "Admin"
-                : session?.user?.is_demo
-                ? "Demo teacher"
-                : "Teacher"}
+                ? (session?.learner?.name?.[0]?.toUpperCase() || "S")
+                : (session?.user?.username?.[0]?.toUpperCase() || "U")}
             </span>
-          </div>
+            <span className="user-details">
+              <span className="user-name">
+                {activeRole === "student" ? session?.learner?.name : session?.user?.username}
+              </span>
+              <span className="user-role-badge">
+                {activeRole === "student"
+                  ? `Student · Class ${session?.learner?.grade}`
+                  : isAdmin
+                  ? "Admin"
+                  : session?.user?.is_demo
+                  ? "Demo teacher"
+                  : "Teacher"}
+              </span>
+            </span>
+            <svg
+              className="user-chevron"
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <polyline points="4 10 8 6 12 10" />
+            </svg>
+          </button>
         </div>
       </aside>
 
@@ -629,6 +830,22 @@ export default function AppLayout({ children }) {
         className="app-content-wrapper"
         inert={isMobile && drawerOpen ? "" : undefined}
       >
+        <nav className="signed-in-topbar no-print" aria-label="Breadcrumbs">
+          <ol className="crumbs">
+            {crumbs.map((crumb, idx) => (
+              <li key={idx} className="crumb-item">
+                {idx > 0 && <span className="crumb-sep" aria-hidden="true">/</span>}
+                {crumb.isCurrent ? (
+                  <span className="crumb-current">{crumb.label}</span>
+                ) : (
+                  <Link to={crumb.to} className="crumb-link">{crumb.label}</Link>
+                )}
+              </li>
+            ))}
+          </ol>
+          <ThemeToggle />
+        </nav>
+        <Flash />
         {children}
       </div>
     </div>

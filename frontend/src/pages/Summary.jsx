@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { api } from "../api.js";
 import { GapTag, Loading, useReducedMotion } from "../components/bits.jsx";
@@ -29,12 +29,10 @@ export default function Summary() {
   if (error)
     return (
       <main id="main" className="page narrow">
-        <div className="back-bar no-print">
-          <Link to="/learn/dashboard" className="textlink back-link">Back to dashboard</Link>
-        </div>
         <p className="error" role="alert">{error}</p>
       </main>
     );
+
   if (!data)
     return (
       <main id="main" className="page narrow">
@@ -42,33 +40,72 @@ export default function Summary() {
       </main>
     );
 
+  const strongSkills = data.rows.filter((r) => r.label === "secure");
+  const practiceSkills = data.rows.filter((r) => r.label !== "secure");
+
   return (
     <main id="main" className="page narrow">
-      <div className="back-bar no-print">
-        <Link to="/learn/dashboard" className="textlink back-link">Back to dashboard</Link>
-      </div>
-      <h1>Thanks, {data.learner}. Here is what we found in {data.subject}</h1>
-      <p className="lede">You seem most comfortable in <b>{data.strong}</b>. Each topic shows what to work on next.</p>
-      <ul className="rows tall">
-        {data.rows.map((r, i) => (
-          <motion.li
-            key={r.skill}
-            initial={reduced ? false : { opacity: 0, x: -12 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: reduced ? 0 : 0.12 * i, duration: 0.3 }}
-          >
-            <div>
-              <b className="skillname">{r.name}</b>
-              <p>{r.action}</p>
-              <p className="muted small">How sure we are: {r.conf}%</p>
-            </div>
-            <GapTag label={r.label} text={r.text} />
-          </motion.li>
-        ))}
-      </ul>
-      <div className="actions">
-        <button className="btn" onClick={go}>{data.first ? "Start practice" : "Back to practice"}</button>
-        <Link className="textlink" to="/learn/dashboard">Open my dashboard</Link>
+      <h1>Quick check complete</h1>
+      <p className="lede">
+        Thanks, <b>{data.learner}</b>. In <b>{data.subject}</b> you seem most comfortable in <b>{data.strong}</b>.
+      </p>
+
+      {/* 1. What is strong */}
+      <section style={{ marginTop: "24px" }}>
+        <h2>What is strong</h2>
+        {strongSkills.length > 0 ? (
+          <ul className="rows tall" style={{ marginTop: "12px" }}>
+            {strongSkills.map((r, i) => (
+              <motion.li
+                key={r.skill}
+                initial={reduced ? false : { opacity: 0, x: -12 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: reduced ? 0 : 0.08 * i, duration: 0.25 }}
+              >
+                <div>
+                  <b className="skillname">{r.name}</b>
+                  <p className="muted small">{r.action}</p>
+                </div>
+                <GapTag label={r.label} text={r.text} />
+              </motion.li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted">Keep going with daily practice to build secure skills.</p>
+        )}
+      </section>
+
+      {/* 2. What to practise */}
+      <section style={{ marginTop: "28px" }}>
+        <h2>What to practise</h2>
+        {practiceSkills.length > 0 ? (
+          <ul className="rows tall" style={{ marginTop: "12px" }}>
+            {practiceSkills.map((r, i) => (
+              <motion.li
+                key={r.skill}
+                initial={reduced ? false : { opacity: 0, x: -12 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: reduced ? 0 : 0.08 * (i + strongSkills.length), duration: 0.25 }}
+              >
+                <div>
+                  <b className="skillname">{r.name}</b>
+                  <p>{r.action}</p>
+                  <p className="muted small">Language: {r.text}</p>
+                </div>
+                <GapTag label={r.label} text={r.text} />
+              </motion.li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted">All checked skills are looking secure! We will challenge you with higher-level questions.</p>
+        )}
+      </section>
+
+      {/* 3. One main button */}
+      <div className="actions" style={{ marginTop: "32px" }}>
+        <button className="btn" onClick={go}>
+          {data.first ? "Start practice" : "Continue practice"}
+        </button>
       </div>
     </main>
   );

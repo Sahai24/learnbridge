@@ -47,8 +47,12 @@ class LearnerFlowTests(TestCase):
         cls.classroom = Classroom.objects.create(name="4B", teacher=cls.teacher, grade=4)
         cls.class7 = Classroom.objects.create(name="7A", teacher=cls.teacher, grade=7)
 
-    def start(self, client, name="Asha", code="", grade=4):
-        return post(client, "/api/learner/start/", {"name": name, "code": code, "grade": grade})
+    def start(self, client, name="Asha", code="", grade=4, pin="1234", pin_confirm="1234"):
+        payload = {"name": name, "code": code, "grade": grade}
+        if code:
+            payload["pin"] = pin
+            payload["pin_confirm"] = pin_confirm
+        return post(client, "/api/learner/start/", payload)
 
     def test_start_needs_a_name_a_class_and_a_real_class_code(self):
         c = Client()
@@ -252,13 +256,13 @@ class TeacherTests(TestCase):
 
     def test_register_needs_the_teacher_code_and_a_strong_password(self):
         c = Client()
-        self.assertEqual(post(c, "/api/auth/register/", {"username": "m", "password": "longenough1", "code": "bad"}).status_code, 403)
-        self.assertEqual(post(c, "/api/auth/register/", {"username": "m", "password": "123", "code": "letmein"}).status_code, 400)
-        self.assertEqual(post(c, "/api/auth/register/", {"username": "m", "password": "longenough1", "code": "letmein"}).status_code, 200)
+        self.assertEqual(post(c, "/api/auth/register/", {"username": "m", "email": "m@example.com", "password": "longenough1", "code": "bad"}).status_code, 403)
+        self.assertEqual(post(c, "/api/auth/register/", {"username": "m", "email": "m@example.com", "password": "123", "code": "letmein"}).status_code, 400)
+        self.assertEqual(post(c, "/api/auth/register/", {"username": "m", "email": "m@example.com", "password": "longenough1", "code": "letmein"}).status_code, 200)
 
     def test_a_teacher_creates_a_class_for_a_school_class_level(self):
         c = Client()
-        post(c, "/api/auth/register/", {"username": "m", "password": "longenough1", "code": "letmein"})
+        post(c, "/api/auth/register/", {"username": "m", "email": "m@example.com", "password": "longenough1", "code": "letmein"})
         self.assertEqual(post(c, "/api/teacher/classes/", {"name": "Grade 5"}).status_code, 400)             # no level
         self.assertEqual(post(c, "/api/teacher/classes/", {"name": "Grade 5", "grade": 11}).status_code, 400)
         r = post(c, "/api/teacher/classes/", {"name": "Grade 9 B", "grade": 9})
@@ -267,11 +271,11 @@ class TeacherTests(TestCase):
 
     @override_settings(TEACHER_CODE="")
     def test_register_is_off_when_no_teacher_code_is_set(self):
-        self.assertEqual(post(Client(), "/api/auth/register/", {"username": "m", "password": "longenough1", "code": ""}).status_code, 403)
+        self.assertEqual(post(Client(), "/api/auth/register/", {"username": "m", "email": "m@example.com", "password": "longenough1", "code": ""}).status_code, 403)
 
     def test_a_teacher_cannot_open_another_teachers_class(self):
         c = Client()
-        post(c, "/api/auth/register/", {"username": "other", "password": "longenough1", "code": "letmein"})
+        post(c, "/api/auth/register/", {"username": "other", "email": "other@example.com", "password": "longenough1", "code": "letmein"})
         self.assertEqual(c.get("/api/teacher/classes/DEMO01/").status_code, 404)
         demo_learner = Learner.objects.filter(classroom__code="DEMO01").first()
         self.assertEqual(c.get(f"/api/teacher/classes/DEMO01/learners/{demo_learner.pk}/").status_code, 404)

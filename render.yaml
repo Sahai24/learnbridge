@@ -4,7 +4,7 @@ services:
     name: learnbridge
     runtime: docker
     plan: free
-    healthCheckPath: /api/session/
+    healthCheckPath: /api/health/
     envVars:
       - key: SECRET_KEY
         generateValue: true
@@ -16,3 +16,17 @@ services:
         value: admin
       - key: ADMIN_PASSWORD
         sync: false        # you type this in the Render dashboard
+      - key: SITE_URL
+        sync: false        # e.g. https://your-app.onrender.com
+      - key: EMAIL_HOST
+        sync: false
+      - key: EMAIL_PORT
+        sync: false
+      - key: EMAIL_HOST_USER
+        sync: false
+      - key: EMAIL_HOST_PASSWORD
+        sync: false
+      - key: EMAIL_USE_TLS
+        sync: false
+      - key: DEFAULT_FROM_EMAIL
+        sync: false

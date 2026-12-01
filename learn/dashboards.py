@@ -5,11 +5,17 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.auth.hashers import make_password
 from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth.tokens import default_token_generator
 from django.core.exceptions import ValidationError
-from django.db.models import Avg, Count
+from django.core.validators import validate_email
+from django.db import models
+from django.db.models import Avg, Count, Q
 from django.http import Http404, JsonResponse, StreamingHttpResponse
 from django.utils import timezone
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_encode
 from django.views.decorators.http import require_http_methods
 
 from engine import config as C
@@ -18,8 +24,8 @@ from engine.curriculum import SUBJECTS, subject_name, topic_name
 from engine.model import LearnerState
 from engine.recommender import recommend
 
-from . import services
-from .models import Classroom, Item, Learner, Response, TeacherFeedback
+from . import ratelimit, services
+from .models import Book, Classroom, Item, Learner, Response, TeacherFeedback, Test
 from .views import DEMO_USER, _grade, _is_demo, _learner, _subjects_meta, body, err, teacher_required
 
 User = get_user_model()
@@ -129,6 +135,7 @@ def learner_dashboard(request, learner):
     near = [x for x in range(g - 2, g + 3) if 1 <= x <= 10]
     return JsonResponse({
         "learner": {"name": learner.name, "grade": g},
+        "needs_pin": bool(learner.classroom and not learner.pin_hash),
         "class": {"name": learner.classroom.name, "code": learner.classroom.code} if learner.classroom else None,
         "subject": subject, "subject_names": SUBJECTS[subject]["names"], "subjects": subjects,
         "phase": t["phase"], "diagnostic": {"done": t["plan_pos"], "total": len(t["plan"])},
@@ -149,10 +156,29 @@ def learner_dashboard(request, learner):
 @require_http_methods(["POST"])
 @learner_required
 def learner_join(request, learner):
-    code = str(body(request).get("code", "")).strip().upper()
+    d = body(request)
+    code = str(d.get("code", "")).strip().upper()
+    ip = ratelimit.get_client_ip(request)
+    is_locked, retry_after = ratelimit.is_rate_limited("class_code", ip)
+    if is_locked:
+        return ratelimit.rate_limit_response(retry_after, "Too many wrong class code attempts. Please wait a few minutes.")
+
     classroom = Classroom.objects.filter(code=code).first()
     if not classroom:
+        ratelimit.record_failure("class_code", ip, max_failures=80, lock_duration_sec=900)
         return err("That class code was not found. Check it with your teacher.")
+
+    if classroom.learners.filter(name__iexact=learner.name).exclude(pk=learner.pk).exists():
+        return err("That name is already taken in this class. Please contact your teacher or choose a different name.")
+
+    pin = str(d.get("pin", "")).strip()
+    pin_confirm = str(d.get("pin_confirm", "")).strip()
+    if not (pin.isdigit() and 4 <= len(pin) <= 6):
+        return err("PIN must be 4 to 6 digits.")
+    if pin != pin_confirm:
+        return err("PINs do not match.")
+    learner.pin_hash = make_password(pin)
+
     learner.classroom = classroom
     if not learner.responses.exists() and learner.grade != classroom.grade:
         learner.grade = classroom.grade     # nothing answered yet, so move to the class's level
@@ -162,6 +188,23 @@ def learner_join(request, learner):
         services.track(learner, "maths")
     learner.save()
     return JsonResponse({"class": {"name": classroom.name, "code": classroom.code, "grade": classroom.grade}})
+
+
+@require_http_methods(["POST"])
+@learner_required
+def learner_set_pin(request, learner):
+    if learner.pin_hash or not learner.classroom:
+        return err("PIN already set or learner does not belong to a class.", 403)
+    d = body(request)
+    pin = str(d.get("pin", "")).strip()
+    pin_confirm = str(d.get("pin_confirm", "")).strip()
+    if not (pin.isdigit() and 4 <= len(pin) <= 6):
+        return err("PIN must be 4 to 6 digits.")
+    if pin != pin_confirm:
+        return err("PINs do not match.")
+    learner.pin_hash = make_password(pin)
+    learner.save(update_fields=["pin_hash"])
+    return JsonResponse({"ok": True})
 
 
 @require_http_methods(["POST"])
@@ -258,19 +301,52 @@ def teacher_overview(request):
                               "score": sum(GAP_WEIGHT[lab] for _, lab in gaps) + (1 if idle else 0),
                               "answers": counts.get(L.pk, 0)})
     attention.sort(key=lambda a: (-a["score"], a["name"]))
+    books_map = dict(Book.objects.filter(classroom__in=classes).values("classroom_id").annotate(c=Count("id")).values_list("classroom_id", "c"))
+    pending_map = dict(
+        Item.objects.filter(source=Item.BOOK, approved=False).filter(
+            models.Q(classroom__in=classes) | models.Q(chapter__book__classroom__in=classes)
+        ).values("classroom_id").annotate(c=Count("id")).values_list("classroom_id", "c")
+    )
+    unapproved_count = Item.objects.filter(source=Item.BOOK, approved=False).filter(
+        models.Q(classroom__in=classes) | models.Q(chapter__book__classroom__in=classes)
+    ).distinct().count()
+
+    open_tests_list = []
+    for t in Test.objects.filter(classroom__in=classes, open=True).select_related("classroom").order_by("-created"):
+        done = t.attempts.filter(submitted__isnull=False).values("learner").distinct().count()
+        n_learners = t.classroom.learners.count()
+        open_tests_list.append({
+            "id": t.pk,
+            "title": t.title,
+            "class_name": t.classroom.name,
+            "class_code": t.classroom.code,
+            "grade": t.classroom.grade,
+            "done": done,
+            "learners": n_learners,
+            "questions": len(t.blueprint),
+            "created": timezone.localtime(t.created).strftime("%d %b %Y") if t.created else "",
+        })
+
     cls = []
     for c in classes:
         pc = per_class[c.pk]
         cls.append({"name": c.name, "code": c.code, "grade": c.grade, "is_demo": c.is_demo, "n": pc["n"],
                     "active": pc["active"],
                     "secure_pct": round(100 * pc["secure"] / pc["cells"]) if pc["cells"] else None,
-                    "gaps": {k: pc["gaps"].get(k, 0) for k in ("skill", "language", "both")}})
+                    "gaps": {k: pc["gaps"].get(k, 0) for k in ("skill", "language", "both")},
+                    "books": books_map.get(c.pk, 0),
+                    "pending_approval": pending_map.get(c.pk, 0)})
     return JsonResponse({
         "is_demo": _is_demo(request.user), "user": request.user.username,
         "totals": {"classes": len(classes), "learners": len(learners), "answers": answers.count(),
                    "active_week": sum(1 for L in learners if L.pk in last_seen and last_seen[L.pk] >= week_ago),
-                   "not_started": sum(1 for L in learners if L.pk not in last_seen)},
+                   "not_started": sum(1 for L in learners if L.pk not in last_seen),
+                   "books": Book.objects.filter(classroom__in=classes).count(),
+                   "tests": Test.objects.filter(classroom__in=classes).count(),
+                   "pending_approval": unapproved_count},
         "classes": cls, "attention": attention[:10], "attention_total": len(attention),
+        "open_tests": open_tests_list,
+        "unapproved_count": unapproved_count,
         "daily": _day_counts(answers),
         "distribution": [{"skill": subject_name(s), "parts": [
             {"label": lab, "text": LABEL_TEXT[lab], "n": dist[s].get(lab, 0)}
@@ -343,6 +419,7 @@ def admin_users(request):
     if request.method == "POST":
         d = body(request)
         username = str(d.get("username", "")).strip()
+        email = str(d.get("email", "")).strip()
         password = str(d.get("password", ""))
 
         if not username:
@@ -361,24 +438,34 @@ def admin_users(request):
         if User.objects.filter(username__iexact=username).exists():
             return err("A user with that username already exists.")
 
+        # Email is optional when an admin adds a teacher; validated and unique case-insensitively when present
+        if email:
+            try:
+                validate_email(email)
+            except ValidationError:
+                return err("Enter a valid email address.")
+            if User.objects.filter(email__iexact=email).exists():
+                return err("A user with that email already exists.")
+
         try:
-            validate_password(password)
+            validate_password(password, user=User(username=username, email=email))
         except ValidationError as e:
             return err(" ".join(e.messages))
 
         # Always creates an active ordinary teacher (never staff or superuser; ignores any such fields)
         user = User.objects.create_user(
             username=username,
+            email=email,
             password=password,
             is_active=True,
             is_staff=False,
             is_superuser=False,
         )
-        return JsonResponse({"ok": True, "user": {"id": user.pk, "username": user.username}})
+        return JsonResponse({"ok": True, "user": {"id": user.pk, "username": user.username, "email": user.email}})
 
     rows = []
     for u in User.objects.annotate(nc=Count("classrooms", distinct=True)).order_by("-is_superuser", "username"):
-        rows.append({"id": u.pk, "username": u.username, "classes": u.nc, "active": u.is_active,
+        rows.append({"id": u.pk, "username": u.username, "email": u.email or "", "classes": u.nc, "active": u.is_active,
                      "is_admin": u.is_superuser, "is_demo": u.username == DEMO_USER,
                      "learners": Learner.objects.filter(classroom__teacher=u).count(),
                      "joined": timezone.localtime(u.date_joined).strftime("%d %b %Y"),
@@ -397,6 +484,23 @@ def admin_user_toggle(request, pk):
     user.is_active = bool(body(request).get("active"))
     user.save(update_fields=["is_active"])
     return JsonResponse({"ok": True, "active": user.is_active})
+
+
+@require_http_methods(["POST"])
+@admin_required
+def admin_user_reset_link(request, pk):
+    target_user = User.objects.filter(pk=pk).first()
+    if not target_user:
+        raise Http404
+    if target_user.is_superuser or target_user.pk == request.user.pk or target_user.username in (DEMO_USER, "dev_teacher", "dev_admin"):
+        return err("Reset links cannot be created for administrators, demo, or your own account.", 403)
+    if not target_user.is_active or not target_user.has_usable_password():
+        return err("Cannot create reset link for inactive or disabled user.", 400)
+
+    uid = urlsafe_base64_encode(force_bytes(target_user.pk))
+    token = default_token_generator.make_token(target_user)
+    link = f"{settings.SITE_URL}/teacher/reset#{uid}.{token}"
+    return JsonResponse({"ok": True, "link": link})
 
 
 @admin_required
@@ -448,13 +552,116 @@ def admin_learners(request):
     return JsonResponse({"learners": rows, "total": Learner.objects.count()})
 
 
+def serialize_learner_export(learner):
+    """Serialize all stored data for a single learner as a JSON-safe dictionary.
+    Excludes any teacher passwords, secrets, or other learners' data.
+    """
+    return {
+        "profile": {
+            "id": learner.pk,
+            "name": learner.name,
+            "grade": learner.grade,
+            "subject": learner.subject,
+            "classroom": {
+                "name": learner.classroom.name,
+                "code": learner.classroom.code,
+                "grade": learner.classroom.grade,
+            } if learner.classroom else None,
+            "created": learner.created.isoformat(),
+        },
+        "diagnostic_state": {
+            "labels": learner.labels,
+            "tracks": learner.tracks,
+            "state": learner.state,
+        },
+        "overrides": [
+            {
+                "skill": o.skill,
+                "kind": o.kind,
+                "created": o.created.isoformat(),
+            }
+            for o in learner.overrides.all().order_by("skill")
+        ],
+        "answers": [
+            {
+                "id": r.pk,
+                "item_key": r.item.key,
+                "subject": r.item.subject,
+                "topic": r.item.topic,
+                "lang_shown": r.lang,
+                "chosen": r.chosen,
+                "correct": r.correct,
+                "switched": r.switched,
+                "phase": r.phase,
+                "support": r.support,
+                "created": r.created.isoformat(),
+            }
+            for r in learner.responses.select_related("item").order_by("created")
+        ],
+        "test_attempts": [
+            {
+                "id": a.pk,
+                "test_id": a.test_id,
+                "test_title": a.test.title if a.test else None,
+                "score": a.score,
+                "paper_length": len(a.paper) if isinstance(a.paper, list) else None,
+                "started": a.started.isoformat() if a.started else None,
+                "submitted": a.submitted.isoformat() if a.submitted else None,
+            }
+            for a in learner.attempts.select_related("test").order_by("started")
+        ],
+    }
+
+
+@admin_required
+def admin_learner_export(request, pk):
+    learner = Learner.objects.filter(pk=pk).first()
+    if not learner:
+        raise Http404
+    data = serialize_learner_export(learner)
+    safe_name = "".join(c for c in learner.name if c.isalnum() or c in ("-", "_")).strip() or "student"
+    resp = JsonResponse(data, json_dumps_params={"indent": 2, "ensure_ascii": False})
+    resp["Content-Disposition"] = f'attachment; filename="learner_{learner.pk}_{safe_name}.json"'
+    return resp
+
+
 @require_http_methods(["POST"])
 @admin_required
 def admin_learner_delete(request, pk):
     learner = Learner.objects.filter(pk=pk).first()
     if not learner:
         raise Http404
+    if _is_demo(request.user):
+        return err("Demo account cannot delete students.", 403)
+    d = body(request)
+    confirm_name = str(d.get("confirm_name", "")).strip()
+    if not confirm_name or confirm_name.lower() != learner.name.strip().lower():
+        return err(f"Type the student's name ({learner.name}) to confirm deletion.", 400)
     learner.delete()
+    return JsonResponse({"ok": True})
+
+
+@require_http_methods(["POST"])
+@admin_required
+def admin_learner_pin(request, pk):
+    learner = Learner.objects.filter(pk=pk).first()
+    if not learner:
+        raise Http404
+    if _is_demo(request.user):
+        return err("Demo account cannot change student PINs.", 403)
+    d = body(request)
+    pin = str(d.get("pin", "")).strip()
+    if not (pin.isdigit() and 4 <= len(pin) <= 6):
+        return err("PIN must be 4 to 6 digits.")
+    learner.pin_hash = make_password(pin)
+    learner.save(update_fields=["pin_hash"])
+    if learner.classroom:
+        c_code = learner.classroom.code.upper()
+        l_name = learner.name.strip().lower()
+        ratelimit.clear_account_lockout(f"pin:{c_code}:{l_name}")
+        ratelimit.clear_failures("pin_name", f"{c_code}:{l_name}")
+    ratelimit.clear_account_lockout(f"learner:{learner.pk}")
+    ratelimit.clear_failures("pin_learner", str(learner.pk))
     return JsonResponse({"ok": True})
 
 

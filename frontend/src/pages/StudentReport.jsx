@@ -2,7 +2,8 @@ import { useEffect } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ErrorNote, Loading, useFetch } from "../components/bits.jsx";
 import { HBars, Kpis } from "../components/charts.jsx";
-import ClassHeader from "../components/ClassHeader.jsx";
+import PageHead from "../components/PageHead.jsx";
+import Panel from "../components/Panel.jsx";
 
 const TAG = { needs: "gap-skill", developing: "gap-language", more: "gap-unknown", secure: "gap-secure" };
 
@@ -74,62 +75,52 @@ export default function StudentReport() {
       {error && <ErrorNote error={error} onRetry={reload} />}
       {data && (
         <>
-          <ClassHeader classInfo={data.class} currentPage={`${data.learner.name}: report`} />
-          <p className="small no-print">
-            <Link to={`/teacher/class/${code}/learner/${id}`}>View learner overview and recommendations</Link>
-          </p>
-          <div className="head-row">
-            <div>
-              <h1>{data.learner.name}: maths report</h1>
-              <p className="muted">{data.class.name} · Class {data.learner.grade} · {today}</p>
-            </div>
-            <button className="btn no-print" onClick={() => window.print()}>Print or save as PDF</button>
-          </div>
-          <p className="lede">{data.summary}</p>
+          <PageHead
+            kicker={`${data.class.name} · Class ${data.learner.grade} · ${today}`}
+            title={`${data.learner.name}: maths report`}
+            lede={data.summary}
+            actions={
+              <button className="btn no-print small" onClick={() => window.print()}>Print or save as PDF</button>
+            }
+          />
 
           {data.answers > 0 && (
             <>
-              <section className="band tight">
+              <Panel kicker="Performance" title="At a glance">
                 <Kpis items={[
                   { value: data.answers, label: "questions answered" },
                   { value: `${data.accuracy}%`, label: "answered right" },
                   { value: data.tests.length, label: data.tests.length === 1 ? "test taken" : "tests taken" },
                 ]} />
-              </section>
+              </Panel>
 
               {data.tests.length > 0 && (
-                <section className="band two">
-                  <div><h2>Test scores</h2></div>
+                <Panel kicker="Assessments" title="Test scores">
                   <HBars rows={data.tests.map((t, i) => {
                     const earlier = data.tests.slice(0, i).filter((x) => x.title === t.title).length;
                     return { name: earlier ? `${t.title}, try ${earlier + 1}` : t.title, value: t.percent, note: `${t.score} of ${t.total}, ${t.when}` };
                   })} />
-                </section>
+                </Panel>
               )}
 
-              <section className="band">
-                <h2>Topic by topic</h2>
-                <p className="muted">Topics that need the most help come first.</p>
+              <Panel kicker="Curriculum" title="Topic by topic">
+                <p className="muted" style={{ marginBottom: "14px" }}>Topics that need the most help come first.</p>
                 {data.topics.map((t) => <Topic key={t.topic} t={t} />)}
-              </section>
+              </Panel>
 
               {data.languages.length > 1 && (
-                <section className="band two">
-                  <div>
-                    <h2>By language</h2>
-                    <p className="muted">A language far below the others suggests the words, not the maths, are getting in the way.</p>
-                  </div>
+                <Panel kicker="Linguistics" title="By language">
+                  <p className="muted" style={{ marginBottom: "14px" }}>A language far below the others suggests the words, not the maths, are getting in the way.</p>
                   <HBars rows={data.languages.map((l) => ({ name: l.name, value: l.accuracy, note: `${l.answers} ${l.answers === 1 ? "answer" : "answers"}` }))} />
-                </section>
+                </Panel>
               )}
             </>
           )}
 
           {data.untested.length > 0 && (
-            <section className="band">
-              <h2>Not checked yet</h2>
+            <Panel kicker="Pending" title="Not checked yet">
               <p>{data.untested.join(", ")}</p>
-            </section>
+            </Panel>
           )}
           <p className="muted small">
             This report is worked out from the student's answers using fixed rules. A wrong choice suggests a likely mistake; it does not prove it

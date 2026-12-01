@@ -7,3 +7,4 @@ staticfiles/
 frontend/node_modules/
 frontend/dist/
 docs/LOGIN_INFO.md
+backups/

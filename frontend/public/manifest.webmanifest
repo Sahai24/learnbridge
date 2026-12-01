@@ -1,0 +1,21 @@
+{
+  "name": "LearnBridge",
+  "short_name": "LearnBridge",
+  "description": "Multilingual diagnostic and learning platform for Indian schools",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#10262b",
+  "theme_color": "#10262b",
+  "icons": [
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

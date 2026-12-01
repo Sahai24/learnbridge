@@ -36,6 +36,8 @@ config/      Django settings (everything deploy-specific comes from environment 
 Dockerfile, docker-compose.yml, render.yaml, start.sh   container and deployment files
 scripts/     setup.ps1 (Windows) and setup.sh (macOS/Linux): one-time local setup
 docs/        EXPLAIN_TO_PROFESSOR.md: how to present the project
+             ARCHITECTURE.md: system architecture diagrams, data model and limitations
+             DATA.md: data dictionary and storage details
 LOGIN_INFO.md  local sign-in details (git-ignored; made by make_login_info)
 ```
 
@@ -91,14 +93,28 @@ edited one by one in `/admin/`.
 
 | Role | Where | What they get |
 |---|---|---|
-| **Student** | `/learn` then **My dashboard** (`/learn/dashboard`) | Skills with levels, accuracy and day streak, a progress line, accuracy by language, a suggested next step, **self-paced study** (choose skill, language and level), and a box to join a class later with a class code. |
+| **Student** | `/learn` then **My dashboard** (`/learn/dashboard`) | Skills with levels, accuracy and day streak, a progress line, accuracy by language, a suggested next step, **self-paced study** (choose skill, language and level), student PIN protection when joined to a class, and "I have been here before" resuming. |
 | **Teacher** | `/teacher` (**Teacher dashboard**) | Learners who need attention, activity chart, skills across all their classes, a card per class. Each class has a gap map that refreshes by itself every 10 seconds, per-learner detail, recommendation overrides and a printable report. |
 | **Super admin** | `/manage` (**Administration**) | Platform totals and activity, teacher accounts (switch off or on), item-bank analytics that flag unclear Hindi or Kannada wording, learner list with delete (for data-removal requests), CSV export of all answers (learners as numbers only), and teacher feedback. |
 
 A student only appears on a teacher's page once they are **in that teacher's class**: they type the class code when starting,
-or later on their dashboard. (Note that sample simulated classes `DEMO01` and `DEMO07` belong to `demo_teacher` and are only created
-by running `python manage.py seed_demo` by hand, with no web UI sign-in for that account; dev login's teacher is a separate account
-with an empty "Dev class".)
+or later on their dashboard.
+
+**Sample and demo data (`seed_demo`).**
+* `python manage.py seed_demo`: Creates `demo_teacher` with read-only sample classes `DEMO01` (Class 4) and `DEMO07` (Class 7).
+* `python manage.py seed_demo --sandbox`: Builds a full, writable sample school for `dev_teacher` across Classes 4, 6 and 7 (20–28 students each). Activity is spread realistically across the last six weeks (school and evening hours, weekdays mostly) so charts, streaks and last-active metrics reflect real usage. Each class has two finished tests and one open test; Class 4 includes an uploaded textbook (`maths-class-4.pdf`) with sample handwritten questions for review. Requires `DEBUG=1` and `dev_teacher` to have an unusable password.
+* `python manage.py seed_demo --reset`: Safely resets only the classes created by this command, never touching other classes or accounts.
+* `python manage.py seed_demo --small`: Creates compact classes (4–5 students each) for fast local unit testing.
+Every sample class is visibly marked with a **Sample data** badge.
+
+**Student PINs and resuming progress.**
+* When joining with a class code (on start or from the dashboard), students choose a **4 to 6 digit PIN** (entered twice).
+* Practising without a class requires no PIN.
+* Student names must be unique within a class (case-insensitive). If a student returns, they choose **"I have been here before"** on the start page, providing their class code, first name, and PIN (`POST /api/learner/resume/`).
+* Brute-force guessing is blocked by a 3-tier database rate limit (5 wrong attempts per student+IP, 20 per student globally across IPs with a 15-minute lockout, and 40 attempts per IP). Successful logins release IP reservations and clear lockouts.
+* Session keys rotate upon student authentication (`cycle_key()`); leaving removes the student from the session and rotates the key, preserving any concurrent teacher login.
+* Teachers (for their class) and administrators can reset a student's PIN from the student detail page, which also clears any active lockout. Demo accounts cannot reset PINs.
+* For more technical details on system design, data flow, and model structure, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 **Sign-in details.** `python manage.py make_login_info` creates a sample teacher and class and writes `docs/LOGIN_INFO.md` (students, teacher, admin). The file is for local use and is git-ignored.
 
@@ -157,6 +173,43 @@ On start it applies migrations and loads the item bank.
 | `docker compose down` | Stop; your data stays in the `pgdata` volume |
 | `docker compose down -v` | Stop and delete all data |
 
+### Database backups and restore
+
+To create a database backup from Docker Compose:
+- **Windows (PowerShell)**: `powershell -ExecutionPolicy Bypass -File .\scripts\backup.ps1`
+- **Linux / macOS**: `./scripts/backup.sh`
+
+Backups are saved to `backups/backup_YYYYMMDD_HHMMSS.sql`.
+
+To restore a backup into Docker Compose (byte-safe across Windows PowerShell and Unix shells; do not run during normal operations):
+```sh
+# 1. Copy SQL dump into the container
+docker compose cp backups/backup_YYYYMMDD_HHMMSS.sql db:/tmp/restore.sql
+
+# 2. Execute restore directly inside the database container
+docker compose exec -T db psql -U learnbridge -d learnbridge -f /tmp/restore.sql
+
+# 3. Remove temporary file inside container
+docker compose exec -T db rm -f /tmp/restore.sql
+```
+Or for a clean restore:
+```sh
+# 1. Ensure database service is running
+docker compose up -d db
+
+# 2. Recreate database
+docker compose exec -T db dropdb -U learnbridge --if-exists learnbridge
+docker compose exec -T db createdb -U learnbridge learnbridge
+
+# 3. Copy dump and execute restore inside container
+docker compose cp backups/backup_YYYYMMDD_HHMMSS.sql db:/tmp/restore.sql
+docker compose exec -T db psql -U learnbridge -d learnbridge -f /tmp/restore.sql
+docker compose exec -T db rm -f /tmp/restore.sql
+
+# 4. Start application
+docker compose up -d web
+```
+
 Before sharing a compose-run instance with anyone, set a long random `SECRET_KEY`, set `TEACHER_CODE`, set `ALLOWED_HOSTS` to your
 host name, and set `INSECURE_COOKIES=0` once it is served over HTTPS.
 
@@ -186,12 +239,15 @@ and `CSRF_TRUSTED_ORIGINS` (see below). It stops when your laptop does.
 | `ALLOWED_HOSTS` | Comma-separated host names the site answers to. Render's own host name is added automatically. |
 | `CSRF_TRUSTED_ORIGINS` | Comma-separated `https://...` origins, needed behind a tunnel or custom domain. |
 | `SUBJECTS` | Comma-separated subjects switched on. Default `maths`. |
-| `GEMINI_API_KEY`, `AI_MODEL` | Optional AI-written book questions. |
+| `GEMINI_API_KEY`, `AI_MODEL`, `EMBED_MODEL` | Optional AI-written questions and RAG embeddings using Google Gemini (defaults: `gemini-3.1-flash-lite`, `gemini-embedding-2`). |
 | `MAX_BOOK_MB` | Largest ebook upload (default 25). |
 | `DEV_LOGIN` | When `DEBUG` is on, `1` (default) enables the hidden dev login at `/dev` (Alt+Shift+D) for local loopback requests. |
 | `TEACHER_CODE` | Teachers must enter this to sign up. Empty switches sign-up off. |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | Creates (or updates) the super admin for `/manage` on every start. Leave empty for none. |
 | `DATABASE_URL` | Optional Postgres URL. Default is a SQLite file. |
+| `SITE_URL` | Base URL used for password reset links (e.g. `http://localhost:8000` or `https://learnbridge.onrender.com`). Default `http://localhost:8000`. |
+| `TRUSTED_PROXY` | Set to `1` when behind a trusted reverse proxy setting `X-Forwarded-For`. Default `0` ignores `X-Forwarded-For` to prevent IP spoofing in rate limits. |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `DEFAULT_FROM_EMAIL` | SMTP settings for password reset emails. In `DEBUG=1` without `EMAIL_HOST`, emails print to console. In production without `EMAIL_HOST`, users are guided to contact their administrator. |
 | `ONLINE_TTS` | `1` (default) fetches audio from Google Translate TTS when the device lacks a voice (e.g. Kannada on Windows). `0` switches it off. |
 
 To use `/admin/`: `python manage.py createsuperuser`.
@@ -209,6 +265,39 @@ To access `/manage`, an administrator account is required:
 - **Environment variables (local or Docker)**: Set `ADMIN_USERNAME` and `ADMIN_PASSWORD` in your environment or `.env`. The server runs `manage.py bootstrap_admin` on startup to create or update this super admin automatically.
 - **Command line**: Run `.venv\Scripts\python manage.py bootstrap_admin --username <username> --password <password>` (or `python manage.py createsuperuser`). In Docker, run `docker compose exec web python manage.py bootstrap_admin --username <username> --password <password>`.
 
+## Sign-in security and email setup
+
+### Brute force protection and rate limiting
+- **Attempt tracking**: Protected by database-backed counters (`RateLimitRecord`), ensuring rate limits work consistently across multiple workers/processes (e.g. gunicorn).
+- **Account lockout**: 5 failed sign-in attempts per account + IP locks the account for 15 minutes. A broader IP-wide limit locks out an attacker after 20 failed attempts in 15 minutes. Returns HTTP 429 with `Retry-After`.
+- **Learner-friendly class code limits**: Class code guessing allows up to 80 wrong attempts per 15 minutes per IP so an entire school class sharing a single public IP address will not be blocked by a few typos.
+- **Other endpoints**: Teacher registration code guesses, forgot password requests, password resets, and authenticated password changes are all limited to 5 attempts per 15 minutes.
+- **Constant-time checks**: Teacher code verification uses constant-time string comparison (`hmac.compare_digest`) to prevent timing side-channel attacks.
+- **Privacy & cleanup**: Rate limit keys and account identifiers are stored strictly as SHA-256 hashes—no plaintext IP addresses or usernames are recorded. Expired records are pruned automatically.
+- **Reverse proxy protection**: The `X-Forwarded-For` header is ignored by default to prevent IP spoofing; enable `TRUSTED_PROXY=1` only behind an authenticating reverse proxy.
+
+### Session management & security headers
+- **Session expiration**: Teacher and admin sessions expire after 8 hours (`SESSION_COOKIE_AGE = 28800`). Ticking "Keep me signed in on this device" sets a 14-day persistent session.
+- **Session invalidation**: Resetting or changing a password invalidates all other active sessions for that account while keeping the current session.
+- **Cookies & headers**: Cookies are marked `HttpOnly` and `SameSite=Lax`. All responses include `Referrer-Policy: same-origin`, `X-Frame-Options: DENY`, and Content Security Policy (`CSP`) headers. HSTS is automatically enabled whenever cookies are configured as secure.
+- **CSRF protection**: CSRF verification is enforced on all state-changing POST requests.
+
+### Password rules & forgot password workflow
+- **Validation**: Passwords must be at least 8 characters long, cannot be purely numeric, cannot be common passwords, and cannot be too similar to the username or email. The UI features real-time rule verification, Caps Lock detection, and show/hide toggles.
+- **Forgot password privacy**: Submitting `/teacher/forgot` displays identical confirmation timing and text whether or not the account exists, preventing user enumeration. Reset emails are only dispatched to active accounts with usable passwords (never demo or dev accounts).
+- **URL fragment token**: Password reset links place the token in the URL fragment (`/teacher/reset#uid.token`). The token is read by JavaScript and never sent in HTTP request headers or logged in server logs.
+- **Token lifecycle**: Reset tokens expire after 1 hour (`PASSWORD_RESET_TIMEOUT = 3600`) and can only be used once. A successful password reset immediately clears any active lockout for that account.
+- **Email configuration**: Configure `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, and `EMAIL_USE_TLS`. In `DEBUG=1` without `EMAIL_HOST`, emails are logged to the console.
+- **Admin fallback**: When email delivery is not configured, administrators can generate a 1-hour one-time password reset link directly in Site administration (`/manage?tab=teachers`) and share it with the teacher privately.
+- **Administrator password recovery**: Administrators can reset their own password at any time from the server terminal:
+  ```powershell
+  .venv\Scripts\python manage.py changepassword <admin_username>
+  ```
+  Or in Docker:
+  ```sh
+  docker compose exec web python manage.py changepassword <admin_username>
+  ```
+
 ## How it maps to the project plan
 
 | Plan item | Where it lives |
@@ -223,6 +312,10 @@ To access `/manage`, an administrator account is required:
 | RQ3 teacher feedback | `Feedback.jsx`, stored in `TeacherFeedback`, summarised on the evaluation page |
 
 Re-run the tuning and evaluation with `python -m engine.evaluate --tune` then `python -m engine.evaluate`.
+
+## Data provenance and generation
+
+For detailed documentation on where all data comes from, exact question counts per subject and language, generated maths specifications, textbook extraction and chunking, what data is sent to external services, and model training disclosures, see [docs/DATA.md](docs/DATA.md).
 
 ## Tests
 
@@ -239,4 +332,5 @@ $env:DEBUG = "1"; .venv\Scripts\python manage.py test
 - **Evaluation is on simulated learners.** RQ2 depends on assumed learning rules, which the evaluation page lists. These are not results from children.
 - **The four-way label is only about 40% accurate** after a 12-question check; the language factor mainly reduces false skill-gap flags. Teachers can override any label.
 - **Children's data.** Learners type a first name only. If you use real children, get school and parent consent and any ethics approval your college requires, and use a Postgres database you control.
+- **AI questions and RAG embeddings.** When `GEMINI_API_KEY` is configured, textbook chapter text and topic titles are sent to Google for embeddings (`EMBED_MODEL`, default `gemini-embedding-2`) and question generation (`AI_MODEL`, default `gemini-3.1-flash-lite`). Nothing is fine-tuned on the server; `python manage.py export_training_data` is provided to export parallel question triples from the item bank and approved questions for offline training later. Model-generated Hindi and Kannada wording is an automated draft requiring native-speaker review. All AI questions require explicit teacher review and approval before any student can see them.
 - **Audio** uses the browser's built-in speech when available. When a device lacks a voice (e.g. Kannada on Windows), audio is fetched from Google Translate's unofficial speech endpoint (`https://translate.google.com/translate_tts`). Question and option text is sent to Google; this is an unsupported address and may stop working if Google changes it. You can disable online TTS entirely by setting `ONLINE_TTS=0` (the frontend will then light up words silently if no local voice is installed).

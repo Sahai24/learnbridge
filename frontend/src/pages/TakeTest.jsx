@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api.js";
 import { Marked, ScriptSwitch } from "../components/bits.jsx";
+import ActionBar from "../components/ActionBar.jsx";
+import { validateTestSubmission } from "../missingFields.js";
 
 // Answers are kept in this browser until the test is handed in, so a reload does not lose them.
 const saved = {
@@ -117,11 +119,11 @@ export default function TakeTest() {
   }
 
   const answered = paper ? paper.questions.filter((q) => answers[q.key] !== undefined).length : 0;
+  const total = paper ? paper.questions.length : 0;
+  const validation = paper ? validateTestSubmission(paper.questions, answers) : { valid: true, missing: null };
+
   return (
     <main id="main" className="page play">
-      <div className="back-bar no-print">
-        <Link to="/learn/dashboard" className="textlink back-link">Back to dashboard</Link>
-      </div>
       {!paper && !error && <p className="muted" role="status">Getting your test</p>}
       {!paper && error && (
         <>
@@ -139,7 +141,7 @@ export default function TakeTest() {
             {paper.questions.map((q) => {
               const l = shownIn(q);
               return (
-                <li key={q.key} lang={l}>
+                <li key={q.key} id={`q-item-${q.key}`} tabIndex={-1} lang={l}>
                   <p className="q-small" id={`q-${q.key}`}><Marked text={q.text[l]} /></p>
                   <div className="keys small-keys" role="radiogroup" aria-labelledby={`q-${q.key}`}>
                     {q.options[l].map((o, i) => (
@@ -154,7 +156,27 @@ export default function TakeTest() {
             })}
           </ol>
           {error && <p className="error" role="alert">{error}</p>}
-          <button className="btn" disabled={busy}>Hand in the test</button>
+          <ActionBar
+            progressText={`${answered} of ${total} answered`}
+            progressValue={total > 0 ? (answered / total) * 100 : 0}
+            actionLabel={busy ? "Handing in..." : "Hand in the test"}
+            onAction={handIn}
+            missing={validation.missing}
+            onBlocked={() => {
+              if (validation.firstUnansweredKey) {
+                const el = document.getElementById(`q-item-${validation.firstUnansweredKey}`);
+                el?.scrollIntoView({ behavior: "smooth", block: "center" });
+                el?.focus?.();
+              }
+            }}
+            secondaryActions={
+              !validation.valid ? (
+                <button type="submit" className="btn quiet small" disabled={busy}>
+                  Hand in anyway
+                </button>
+              ) : null
+            }
+          />
         </form>
       )}
     </main>

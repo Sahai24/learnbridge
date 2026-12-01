@@ -1,202 +1,346 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { AnimatePresence, motion } from "framer-motion";
 import { useSession } from "../App.jsx";
-import { GapLegend, GapTag, Marked, ScriptSwitch, useReducedMotion } from "../components/bits.jsx";
+import { GapLegend, GapTag } from "../components/bits.jsx";
+import { getDiagnosticVerdict } from "../landingVerdict.js";
+import "../landing.css";
 
-const DEMO = {
-  en: "Ravi has 12 mangoes and gives away 5. How many mangoes are left?",
-  hi: "रवि के पास 12 आम हैं। वह 5 आम दे देता है। अब कितने आम बचे हैं?",
-  kn: "ರವಿಯ ಬಳಿ 12 ಮಾವಿನಹಣ್ಣುಗಳಿವೆ. ಅವನು 5 ಹಣ್ಣುಗಳನ್ನು ಕೊಡುತ್ತಾನೆ. ಈಗ ಎಷ್ಟು ಮಾವಿನಹಣ್ಣುಗಳು ಉಳಿದಿವೆ?",
+const MANGO_QUESTIONS = {
+  hi: {
+    lang: "hi",
+    label: "Hindi",
+    text: (
+      <>
+        रवि के पास <mark className="lp-num">12</mark> आम हैं। वह <mark className="lp-num">5</mark> आम दे देता है। अब कितने आम बचे हैं?
+      </>
+    ),
+  },
+  kn: {
+    lang: "kn",
+    label: "Kannada",
+    text: (
+      <>
+        ರವಿಯ ಬಳಿ <mark className="lp-num">12</mark> ಮಾವಿನಹಣ್ಣುಗಳಿವೆ. ಅವನು <mark className="lp-num">5</mark> ಹಣ್ಣುಗಳನ್ನು ಕೊಡುತ್ತಾನೆ. ಈಗ ಎಷ್ಟು ಮಾವಿನಹಣ್ಣುಗಳು ಉಳಿದಿವೆ?
+      </>
+    ),
+  },
+  en: {
+    lang: "en",
+    label: "English",
+    text: (
+      <>
+        Ravi has <mark className="lp-num">12</mark> mangoes and gives away <mark className="lp-num">5</mark>. How many mangoes are left?
+      </>
+    ),
+  },
 };
-const LANGS = [
-  { code: "en", name: "English" },
-  { code: "hi", name: "Hindi" },
-  { code: "kn", name: "Kannada" },
-];
 
-// The one orchestrated moment: the words change script, the numbers never move.
-function HeroDemo() {
-  const [lang, setLang] = useState("en");
-  const touched = useRef(false);
-  const reduced = useReducedMotion();
-
-  useEffect(() => {
-    if (reduced) return undefined;
-    const steps = [[1700, "hi"], [3900, "kn"], [6100, "en"]];
-    const timers = steps.map(([ms, l]) => setTimeout(() => !touched.current && setLang(l), ms));
-    return () => timers.forEach(clearTimeout);
-  }, [reduced]);
-
-  return (
-    <figure className="demo" aria-label="The same problem in three languages">
-      <div className="demo-sum" aria-hidden="true">
-        <mark className="num big">12</mark>
-        <span className="minus">−</span>
-        <mark className="num big">5</mark>
-      </div>
-      <div className="demo-text" lang={lang}>
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.p
-            key={lang}
-            initial={reduced ? false : { opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={reduced ? { opacity: 0 } : { opacity: 0, y: -10 }}
-            transition={{ duration: 0.28, ease: "easeOut" }}
-          >
-            <Marked text={DEMO[lang]} />
-          </motion.p>
-        </AnimatePresence>
-      </div>
-      <figcaption>
-        <ScriptSwitch
-          langs={LANGS}
-          value={lang}
-          onChange={(l) => {
-            touched.current = true;
-            setLang(l);
-          }}
-        />
-        <span className="muted">Same numbers in every language. Try the three letters.</span>
-      </figcaption>
-    </figure>
-  );
-}
-
-const SAMPLE = [
+const SAMPLE_STUDENTS = [
   { name: "Ananya", cells: ["secure", "secure", "language", "secure"] },
   { name: "Rohan", cells: ["skill", "secure", "skill", "both"] },
   { name: "Meera", cells: ["language", "language", "secure", "language"] },
   { name: "Arjun", cells: ["secure", "skill", "secure", "unknown"] },
 ];
-const SKILL_NAMES = ["Fractions", "Money", "Perimeter and area", "Time"];
+const SAMPLE_SKILLS = ["Fractions", "Money", "Perimeter and area", "Time"];
 
-const CAUSES = [
-  ["Right in both languages", "secure", "Nothing to fix. A harder item comes next."],
-  ["Right in the stronger language, wrong in the other", "language", "The maths is fine. The words are the barrier."],
-  ["Wrong in every language", "skill", "The concept needs practice, in the stronger language."],
-  ["Wrong in the stronger language, right in the other", "unknown", "Probably a slip. One more question settles it."],
-];
-
-const NEXT = [
-  ["skill", "Concept practice at the right difficulty, in the stronger language."],
-  ["language", "Word help first, then the same skill in the weaker language without help."],
-  ["both", "Start in the stronger language, then add the other language with word help."],
-  ["secure", "Harder items, with the odd question in the other language."],
-];
-
-const FEATURES = [
-  ["New questions every visit", "Questions are made on the spot, so there is no fixed list to memorise or copy."],
-  ["Your textbook, your tests", "Upload the class ebook, choose chapters and set a test. Each student gets their own questions at the same difficulty."],
-  ["A report for every student", "Which topics need work, the likely mistakes, how to fix them and which pages to read again."],
+const FOUR_STEPS = [
+  {
+    num: "1",
+    title: "Quick check",
+    desc: "A short diagnostic finds what the student knows and which language they understand best.",
+  },
+  {
+    num: "2",
+    title: "Gap map",
+    desc: "The class view shows skill gaps, language gaps, or both for every topic.",
+  },
+  {
+    num: "3",
+    title: "Practice that fits",
+    desc: "Students practise topics at their level, with word help when language gets in the way.",
+  },
+  {
+    num: "4",
+    title: "Class tests and reports",
+    desc: "Teachers set topic tests from syllabus or textbooks and get clear student reports.",
+  },
 ];
 
 export default function Home() {
   const { session } = useSession();
 
+  // Try-it panel state
+  const [comfortLang, setComfortLang] = useState("hi");
+  const [comfortRight, setComfortRight] = useState(true);
+  const [englishRight, setEnglishRight] = useState(false);
+
   useEffect(() => {
     document.title = "LearnBridge · Language-aware learning";
   }, []);
 
+  const studentDest = session?.learner ? "/learn/dashboard" : "/learn";
+  const studentLabel = session?.learner ? "Open my dashboard" : "Start learning";
+
   const teacherDest = session?.user ? "/teacher" : "/teacher/login";
+  const teacherLabel = session?.user ? "Teacher dashboard" : "Teacher sign in";
+
+  const verdict = getDiagnosticVerdict(comfortRight, englishRight);
+  const activeQuestion = MANGO_QUESTIONS[comfortLang];
+  const englishQuestion = MANGO_QUESTIONS.en;
 
   return (
-    <main id="main" className="page">
-      <section className="hero">
-        <div className="hero-copy">
-          <h1>A wrong answer: is it the maths, or the words?</h1>
-          <p className="lede">
-            LearnBridge asks the same question in English, Hindi and Kannada. How a child answers across the
-            languages shows whether they need help with the subject, help with the language, or both.
-          </p>
-          <div className="actions">
-            <Link className="btn" to="/learn">I am a student</Link>
-            <Link className="btn quiet" to={teacherDest}>I am a teacher</Link>
+    <main id="main" className="lp-wrap">
+      {/* 1 & 2. Hero Band & Interactive Chalkboard Try-It Panel */}
+      <section className="lp-hero-band" aria-label="Introduction and diagnosis demo">
+        <div className="lp-container">
+          <div className="lp-hero-grid">
+            <div className="lp-hero-copy">
+              <h1 className="lp-headline">Wrong answer. Is it the maths, or the words?</h1>
+              <p className="lp-lede">
+                LearnBridge asks the same question in two languages and uses the pattern of answers to find what a child needs.
+              </p>
+              <div className="lp-hero-actions">
+                <Link className="lp-btn-primary" to={studentDest}>
+                  {studentLabel}
+                </Link>
+                <Link className="lp-btn-secondary" to={teacherDest}>
+                  {teacherLabel}
+                </Link>
+              </div>
+              {!session?.learner && (
+                <div>
+                  <Link className="lp-resume-link" to="/learn?mode=resume">
+                    I have been here before
+                  </Link>
+                </div>
+              )}
+            </div>
+
+            <div className="lp-try-panel" role="region" aria-label="Interactive diagnosis demo">
+              <div className="lp-comfort-bar">
+                <span id="comfort-label" className="lp-comfort-label">
+                  Meera is more comfortable in
+                </span>
+                <div className="lp-toggle-pill" role="radiogroup" aria-labelledby="comfort-label">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={comfortLang === "hi"}
+                    className={`lp-toggle-btn ${comfortLang === "hi" ? "is-active" : ""}`}
+                    onClick={() => setComfortLang("hi")}
+                  >
+                    Hindi
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={comfortLang === "kn"}
+                    className={`lp-toggle-btn ${comfortLang === "kn" ? "is-active" : ""}`}
+                    onClick={() => setComfortLang("kn")}
+                  >
+                    Kannada
+                  </button>
+                </div>
+              </div>
+
+              <div className="lp-sheets-row">
+                {/* Sheet 1: Comfortable Language */}
+                <div className="lp-sheet" lang={activeQuestion.lang}>
+                  <div>
+                    <div className="lp-sheet-lang">{activeQuestion.label}</div>
+                    <p className="lp-sheet-text">{activeQuestion.text}</p>
+                  </div>
+                  <div
+                    className="lp-sheet-choices"
+                    role="radiogroup"
+                    aria-label={`Meera's answer in ${activeQuestion.label}`}
+                  >
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={comfortRight}
+                      className={`lp-choice-btn ${comfortRight ? "is-selected is-right" : ""}`}
+                      onClick={() => setComfortRight(true)}
+                    >
+                      <span className="lp-radio-shape" aria-hidden="true" />
+                      <span>Meera got it right</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={!comfortRight}
+                      className={`lp-choice-btn ${!comfortRight ? "is-selected is-wrong" : ""}`}
+                      onClick={() => setComfortRight(false)}
+                    >
+                      <span className="lp-radio-shape" aria-hidden="true" />
+                      <span>Meera got it wrong</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Sheet 2: English */}
+                <div className="lp-sheet" lang={englishQuestion.lang}>
+                  <div>
+                    <div className="lp-sheet-lang">{englishQuestion.label}</div>
+                    <p className="lp-sheet-text">{englishQuestion.text}</p>
+                  </div>
+                  <div
+                    className="lp-sheet-choices"
+                    role="radiogroup"
+                    aria-label="Meera's answer in English"
+                  >
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={englishRight}
+                      className={`lp-choice-btn ${englishRight ? "is-selected is-right" : ""}`}
+                      onClick={() => setEnglishRight(true)}
+                    >
+                      <span className="lp-radio-shape" aria-hidden="true" />
+                      <span>Meera got it right</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={!englishRight}
+                      className={`lp-choice-btn ${!englishRight ? "is-selected is-wrong" : ""}`}
+                      onClick={() => setEnglishRight(false)}
+                    >
+                      <span className="lp-radio-shape" aria-hidden="true" />
+                      <span>Meera got it wrong</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Diagnosis Verdict */}
+              <div className="lp-verdict-wrap" aria-live="polite">
+                <div className={`lp-verdict-box lp-verdict-${verdict.key}`}>
+                  <h2 className="lp-verdict-title">{verdict.title}</h2>
+                  <p className="lp-verdict-desc">{verdict.desc}</p>
+                </div>
+              </div>
+
+              <p className="lp-quiet-note">
+                A simplified example: the app looks at many answers before it decides.
+              </p>
+            </div>
           </div>
         </div>
-        <HeroDemo />
       </section>
 
-      <section className="band">
-        <div className="band-head">
-          <h2>What a teacher sees</h2>
-          <p>One row per child, one column per skill. Colour and texture both say what kind of help is needed.</p>
-        </div>
-        <div className="scroll">
-          <table className="map" aria-label="Sample gap map">
-            <thead>
-              <tr><th scope="col">Learner</th>{SKILL_NAMES.map((s) => <th key={s} scope="col">{s}</th>)}</tr>
-            </thead>
-            <tbody>
-              {SAMPLE.map((r) => (
-                <tr key={r.name}>
-                  <th scope="row">{r.name}</th>
-                  {r.cells.map((c, i) => (
-                    <td key={i}><GapTag label={c} /></td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <GapLegend />
-        <p className="muted small">Sample layout with made-up names.</p>
-      </section>
+      {/* 3. Teachers Section: Page Background */}
+      <section className="lp-section-teachers" aria-labelledby="teachers-heading">
+        <div className="lp-container">
+          <h2 id="teachers-heading" className="lp-section-heading">
+            See the whole class at once
+          </h2>
+          <p className="lp-section-sub">
+            One row per child, one column per skill. Gaps show where help is needed before it turns into confusion.
+          </p>
 
-      <section className="band two">
-        <div>
-          <h2>Maths for Classes 1 to 10</h2>
-          <p className="muted">Questions are matched to the learner's class and can be read in three languages.</p>
-        </div>
-        <ul className="rows">
-          {FEATURES.map(([title, what]) => (
-            <li key={title}>
-              <div>
-                <b>{title}</b>
-                <p>{what}</p>
+          <div className="lp-teachers-grid">
+            <div className="lp-gap-map-wrap">
+              <div className="scroll">
+                <table className="map" aria-label="Sample class gap map">
+                  <thead>
+                    <tr>
+                      <th scope="col">Learner</th>
+                      {SAMPLE_SKILLS.map((s) => (
+                        <th key={s} scope="col">
+                          {s}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {SAMPLE_STUDENTS.map((r) => (
+                      <tr key={r.name}>
+                        <th scope="row">{r.name}</th>
+                        {r.cells.map((c, i) => (
+                          <td key={i}>
+                            <GapTag label={c} />
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-            </li>
-          ))}
-        </ul>
-      </section>
+              <GapLegend />
+              <p className="muted small">Sample layout with made-up names.</p>
+            </div>
 
-      <section className="band two">
-        <div>
-          <h2>How the cause is found</h2>
-          <p className="muted">The problem is asked in two languages, far apart in the session. The pattern of answers points to the cause.</p>
-        </div>
-        <ul className="rows">
-          {CAUSES.map(([when, label, what]) => (
-            <li key={when}>
+            <div className="lp-teacher-col">
+              <ul className="lp-teacher-abilities">
+                <li className="lp-ability-item">
+                  <span className="lp-ability-bullet" aria-hidden="true">•</span>
+                  <span>Upload a textbook to ground practice questions in your syllabus</span>
+                </li>
+                <li className="lp-ability-item">
+                  <span className="lp-ability-bullet" aria-hidden="true">•</span>
+                  <span>Set a test where each student gets different questions on the same topics</span>
+                </li>
+                <li className="lp-ability-item">
+                  <span className="lp-ability-bullet" aria-hidden="true">•</span>
+                  <span>Open a report for each student with likely mistakes and revision tips</span>
+                </li>
+              </ul>
               <div>
-                <b>{when}</b>
-                <p>{what}</p>
+                <Link className="lp-btn-secondary-page" to={teacherDest}>
+                  {teacherLabel}
+                </Link>
               </div>
-              <GapTag label={label} text={label === "unknown" ? "Ask again" : undefined} />
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="band two">
-        <div>
-          <h2>What the child gets next</h2>
-          <p className="muted">The next exercise follows the gap type. Teachers can override any of it.</p>
+            </div>
+          </div>
         </div>
-        <ul className="rows">
-          {NEXT.map(([label, what]) => (
-            <li key={label}>
-              <p>{what}</p>
-              <GapTag label={label} />
-            </li>
-          ))}
-        </ul>
       </section>
 
-      <section className="band end">
-        <h2>See how well it works</h2>
-        <p>Results from simulated learners, with the assumptions written next to them.</p>
-        <Link className="btn quiet" to="/research">Read the evaluation</Link>
+      {/* 4. "How it goes" Section: Soft Background */}
+      <section className="lp-section-path" aria-labelledby="path-heading">
+        <div className="lp-container">
+          <h2 id="path-heading" className="lp-section-heading">
+            How it goes
+          </h2>
+          <div className="lp-path" role="list">
+            {FOUR_STEPS.map((step) => (
+              <div key={step.num} className="lp-path-step" role="listitem">
+                <div className="lp-path-num" aria-hidden="true">
+                  {step.num}
+                </div>
+                <div>
+                  <h3 className="lp-path-title">{step.title}</h3>
+                  <p className="lp-path-desc">{step.desc}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 5. Closing Strip */}
+      <section className="lp-section-closing" aria-labelledby="closing-heading">
+        <div className="lp-container">
+          <div className="lp-closing-content">
+            <h2 id="closing-heading" className="lp-closing-headline">
+              Maths for Classes 1 to 10, in English, Hindi and Kannada.
+            </h2>
+            <div className="lp-closing-actions">
+              <Link className="lp-btn-primary" to={studentDest}>
+                {studentLabel}
+              </Link>
+              <Link className="lp-btn-secondary-page" to={teacherDest}>
+                {teacherLabel}
+              </Link>
+            </div>
+            <p className="lp-eval-line">
+              Tested so far with simulated learners only.{" "}
+              <Link className="lp-eval-link" to="/research">
+                Read the evaluation
+              </Link>
+            </p>
+          </div>
+        </div>
       </section>
     </main>
   );
